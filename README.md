@@ -1,433 +1,215 @@
-# Mini CRM System
+Mini CRM System
 
-A full-stack Customer Relationship Management (CRM) system with AI-powered customer segmentation and automated marketing campaigns. Built with modern web technologies and deployed on Vercel (frontend) and Render (backend).
+This project is a full-stack Customer Relationship Management (CRM) system built to manage customers, orders, segments, and marketing campaigns. The main idea behind this project is to combine traditional CRM features with AI-assisted automation like customer segmentation and campaign message generation. The frontend is built using React and deployed on Vercel, while the backend is developed with Node.js and Express and deployed on Render.
 
-## 🏗️ Architecture Overview
+Architecture Overview
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        Frontend (React)                        │
-│  ┌──────────────┐ ┌────────────────┐ ┌─────────────────────┐  │
-│  │  Dashboard   │ │   Customers    │ │      Campaigns      │  │
-│  │   Analytics  │ │   Management   │ │    & Segments       │  │
-│  └──────────────┘ └────────────────┘ └─────────────────────┘  │
-│           │               │                      │             │
-│           └───────────────┼──────────────────────┘             │
-│                           │                                    │
-│                     ┌─────▼─────┐                             │
-│                     │ API Layer │                             │
-│                     │(Axios JWT)│                             │
-└─────────────────────┴───────────┴─────────────────────────────┘
-                              │
-                              │ JWT Authentication
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                     Backend (Express.js)                       │
-│  ┌──────────────┐ ┌────────────────┐ ┌─────────────────────┐  │
-│  │ Auth Routes  │ │  API Routes    │ │   Background        │  │
-│  │(Google OAuth)│ │(CRUD + AI Gen) │ │   Services          │  │
-│  └──────────────┘ └────────────────┘ └─────────────────────┘  │
-│           │               │                      │             │
-│           └───────────────┼──────────────────────┘             │
-│                           │                                    │
-│                     ┌─────▼─────┐                             │
-│                     │   Redis   │                             │
-│                     │  Streams  │                             │
-│                     │  (Queue)  │                             │
-└─────────────────────┴───────────┴─────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                    Data Layer                                   │
-│  ┌──────────────┐ ┌────────────────┐ ┌─────────────────────┐  │
-│  │   MongoDB    │ │     Redis      │ │    Google AI        │  │
-│  │  (Primary)   │ │   (Caching)    │ │     (Gemini)        │  │
-│  └──────────────┘ └────────────────┘ └─────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
-```
+The application follows a client–server architecture. The frontend React application handles dashboards, customer data, segments, and campaigns. It communicates with the backend using REST APIs secured with JWT authentication. Axios is used on the frontend with interceptors to attach tokens to requests.
 
-## 🚀 Features
+The backend exposes authentication routes, CRUD APIs, AI endpoints, and background services. Redis is used for queues and caching so that heavy operations like analytics updates and order processing do not block API responses. MongoDB is used as the primary database. Google Gemini AI is integrated for natural language processing features.
 
-### 📊 **Dashboard & Analytics**
-- Real-time statistics for customers, orders, segments, and campaigns
-- Modern, responsive UI with Tailwind CSS
-- Interactive data visualization
+Features
+Dashboard and Analytics
 
-### 👥 **Customer Management**
-- Add, view, and manage customer profiles
-- Track customer spending, visits, and last activity
-- Redis-based queue processing for scalability
+The dashboard provides an overview of customers, orders, segments, and campaigns. It displays calculated values such as total customers, spending, and campaign activity. The UI is responsive and styled using Tailwind CSS, with basic visual indicators for analytics.
 
-### 📦 **Order Management**
-- Create and track customer orders
-- Item-level order details
-- Automated customer spending calculations
+Customer Management
 
-### 🎯 **AI-Powered Customer Segmentation**
-- Natural language to rules conversion using Google Gemini AI
-- Custom rule builder with logical operators
-- Dynamic customer filtering based on behavior
+Users can add, view, and manage customer profiles. Each customer record tracks total spending, visit count, and last activity. Customer creation and updates are processed using Redis queues to improve performance and scalability.
 
-### 📢 **Automated Marketing Campaigns**
-- AI-generated personalized messages
-- Multi-channel campaign delivery simulation
-- Campaign history and performance tracking
-- Communication logs with delivery status
+Order Management
 
-### 🔐 **Authentication & Security**
-- Google OAuth integration
-- JWT-based authentication for cross-origin compatibility
-- Secure session management
+Orders can be created and associated with customers. Each order includes item-level details and contributes to customer analytics such as total spend. Order processing is handled asynchronously using Redis streams.
 
-## 🛠️ Technology Stack
+AI-Powered Customer Segmentation
 
-### **Frontend**
-- **React 19** - Modern UI library
-- **Vite** - Fast build tool and dev server
-- **Tailwind CSS 4** - Utility-first CSS framework
-- **React Router DOM** - Client-side routing
-- **Axios** - HTTP client with JWT interceptors
-- **Lucide React** - Modern icon library
-- **@react-oauth/google** - Google authentication
+The system allows users to describe customer segments using plain English. These descriptions are converted into logical rules using Google Gemini AI. A rule builder is also available for manually creating and editing segmentation rules.
 
-### **Backend**
-- **Node.js** - JavaScript runtime
-- **Express.js 5** - Web application framework
-- **MongoDB** - Document database with Mongoose ODM
-- **Redis** - In-memory data store for queues and caching
-- **Passport.js** - Authentication middleware
-- **JWT** - JSON Web Tokens for stateless auth
+Automated Marketing Campaigns
 
-### **AI & External Services**
-- **Google Gemini AI** - Natural language processing
-- **Google OAuth** - Authentication provider
+Marketing campaigns can be launched for selected customer segments. The system generates AI-based personalized messages and simulates delivery across different channels. Campaign history and communication logs are stored with delivery status.
 
-### **DevOps & Deployment**
-- **PM2** - Process manager for production
-- **Vercel** - Frontend hosting
-- **Render** - Backend hosting
-- **MongoDB Atlas** - Cloud database
-- **Redis Cloud** - Managed Redis instance
+Authentication and Security
 
-## 📋 Local Setup Instructions
+Authentication is implemented using Google OAuth and JWT tokens. JWT was chosen to ensure proper cross-origin communication between frontend and backend. Tokens are validated for all protected API routes.
 
-### **Prerequisites**
-- Node.js (v18 or higher)
-- MongoDB (local or Atlas)
-- Redis (local or cloud)
-- Google OAuth credentials
-- Google Gemini API key
+Technology Stack
+Frontend
 
-### **Backend Setup**
+React 19
 
-1. **Clone and navigate to backend:**
-```bash
+Vite
+
+Tailwind CSS
+
+React Router DOM
+
+Axios with JWT interceptors
+
+Lucide React
+
+Google OAuth
+
+Backend
+
+Node.js
+
+Express.js
+
+MongoDB with Mongoose
+
+Redis for queues and caching
+
+Passport.js
+
+JWT authentication
+
+AI and External Services
+
+Google Gemini AI for rule generation and campaign messages
+
+Google OAuth for authentication
+
+DevOps and Deployment
+
+Vercel for frontend hosting
+
+Render for backend hosting
+
+PM2 for process management
+
+MongoDB Atlas
+
+Redis Cloud
+
+Local Setup Instructions
+Prerequisites
+
+Node.js (v18 or higher)
+
+MongoDB (local or Atlas)
+
+Redis (local or cloud)
+
+Google OAuth credentials
+
+Google Gemini API key
+
+Backend Setup
+
+Clone the repository and move to the backend directory:
+
 git clone <repository-url>
 cd mini-crm-backend
-```
 
-2. **Install dependencies:**
-```bash
+
+Install dependencies:
+
 npm install
-```
 
-3. **Create environment file:**
-```bash
+
+Create the environment file:
+
 cp .env.example .env
-```
 
-4. **Configure environment variables:**
-```env
-# Database
+
+Configure environment variables:
+
 MONGO_URI=mongodb://localhost:27017/mini-crm
-# or MongoDB Atlas: mongodb+srv://username:password@cluster.mongodb.net/mini-crm
-
-# Redis
 REDIS_URL=redis://localhost:6379
-# or Redis Cloud: redis://username:password@host:port
 
-# Authentication
-SESSION_SECRET=your-secure-random-string
-JWT_SECRET=your-jwt-secret-key
-GOOGLE_CLIENT_ID=your-google-oauth-client-id
-GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
+SESSION_SECRET=your-secret
+JWT_SECRET=your-jwt-secret
+GOOGLE_CLIENT_ID=your-client-id
+GOOGLE_CLIENT_SECRET=your-client-secret
 
-# AI
-GEMINI_API_KEY=your-google-gemini-api-key
+GEMINI_API_KEY=your-gemini-api-key
 
-# Environment
 NODE_ENV=development
 PORT=5000
-```
 
-5. **Start development servers:**
-```bash
-# Start main API server
+
+Start the backend services:
+
 npm run dev
-
-# Start background consumer (in separate terminal)
 npm run consumer-only
-```
 
-### **Frontend Setup**
+Frontend Setup
 
-1. **Navigate to frontend:**
-```bash
+Navigate to the frontend directory:
+
 cd mini-crm-frontend
-```
 
-2. **Install dependencies:**
-```bash
+
+Install dependencies:
+
 npm install
-```
 
-3. **Create environment file:**
-```bash
+
+Create the environment file:
+
 cp env.example .env
-```
 
-4. **Configure environment variables:**
-```env
-# Backend API (for development)
+
+Configure environment variables:
+
 VITE_API_URL=http://localhost:5000
+VITE_GOOGLE_CLIENT_ID=your-client-id
 
-# Google OAuth
-VITE_GOOGLE_CLIENT_ID=your-google-oauth-client-id
-```
 
-5. **Start development server:**
-```bash
+Start the frontend:
+
 npm run dev
-```
 
-### **Access the Application**
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:5000
-- API Health Check: http://localhost:5000/api/health
+Application Access
 
-## 🏗️ Project Structure
+Frontend: http://localhost:5173
 
-### **Backend (`mini-crm-backend/`)**
-```
-├── app.js                 # Main Express application
-├── server.js              # Server entry point
-├── redisClient.js         # Redis connection setup
-├── ecosystem.config.js    # PM2 configuration
-├── models/                # Mongoose schemas
-│   ├── user.js
-│   ├── customer.js
-│   ├── order.js
-│   ├── segment.js
-│   ├── campaign.js
-│   └── communicationLog.js
-├── routes/                # API endpoints
-│   ├── auth.js           # Authentication routes
-│   ├── customer.js       # Customer CRUD
-│   ├── order.js          # Order CRUD
-│   ├── segment.js        # Segment management
-│   ├── campaign.js       # Campaign management
-│   └── api.js            # AI integration
-├── services/             # Background services
-│   ├── unifiedConsumer.js    # Main queue processor
-│   ├── customerConsumer.js   # Customer-specific processor
-│   └── orderConsumer.js      # Order-specific processor
-├── middleware/           # Custom middleware
-│   └── auth.js
-└── config/              # Configuration files
-    └── passport.js      # Passport strategies
-```
+Backend API: http://localhost:5000
 
-### **Frontend (`mini-crm-frontend/`)**
-```
-├── src/
-│   ├── App.jsx              # Main application component
-│   ├── main.jsx             # Application entry point
-│   ├── components/          # Reusable UI components
-│   │   ├── Navbar.jsx
-│   │   ├── CustomerForm.jsx
-│   │   ├── OrderForm.jsx
-│   │   ├── RuleBuilder.jsx
-│   │   └── NaturalLanguageToRules.jsx
-│   ├── pages/               # Page components
-│   │   ├── HomePage.jsx
-│   │   ├── LoginPage.jsx
-│   │   ├── CustomersPage.jsx
-│   │   ├── OrdersPage.jsx
-│   │   ├── CreateSegment.jsx
-│   │   ├── LaunchCampaign.jsx
-│   │   └── CampaignHistory.jsx
-│   ├── context/             # React Context
-│   │   └── AuthContext.jsx
-│   ├── utils/               # Utility functions
-│   │   └── api.js           # Axios configuration
-│   └── assets/              # Static assets
-├── public/                  # Public assets
-├── vite.config.js          # Vite configuration
-└── vercel.json             # Vercel deployment config
-```
+Health Check: http://localhost:5000/api/health
 
-## 🤖 AI Integration
+Project Structure
+Backend
 
-### **Google Gemini AI Features**
+The backend is organized into models, routes, middleware, services, and configuration files. Redis consumers handle background processing for customer and order streams. Authentication logic is separated using Passport strategies and middleware.
 
-1. **Natural Language to Rules Conversion**
-   - **Endpoint:** `POST /api/generate-rules`
-   - **Purpose:** Converts plain English to customer segmentation rules
-   - **Example:** "High-value customers who haven't visited recently" → Rules for totalSpend > 1000 AND lastActive > 30 days
+Frontend
 
-2. **AI-Generated Campaign Messages**
-   - **Endpoint:** `POST /api/generate-messages`
-   - **Purpose:** Creates personalized marketing messages
-   - **Example:** Generates multiple message variants for different campaign objectives
+The frontend is structured with reusable components, page-level views, authentication context, and utility files for API communication. Routing is handled using React Router.
 
-### **AI Implementation Details**
-- Uses Google Gemini 1.5 Flash model for fast, cost-effective processing
-- Structured prompts ensure consistent JSON output
-- Error handling for malformed AI responses
-- Fallback mechanisms for API failures
+AI Integration
 
-## 🔄 Queue System Architecture
+Google Gemini AI is used for converting natural language into segmentation rules and for generating campaign messages. Structured prompts are used to ensure predictable outputs. Error handling is added to manage malformed AI responses or API failures.
 
-### **Redis Streams Implementation**
-- **Customer Stream:** Handles customer creation/updates
-- **Order Stream:** Processes order data and updates customer analytics
-- **Unified Consumer:** Single service processes both streams
-- **Automatic Retry:** Failed messages are retried with exponential backoff
-- **Message Cleanup:** Successfully processed messages are deleted to prevent reprocessing
+Queue System Architecture
 
-### **Queue Benefits**
-- **Scalability:** Decouples API responses from data processing
-- **Reliability:** Ensures data consistency even during high load
-- **Performance:** Non-blocking API responses
-- **Monitoring:** Built-in health checks and debugging endpoints
+Redis Streams are used to decouple API requests from background processing. Customer and order events are pushed into streams and processed by a unified consumer. Failed messages are retried, and processed messages are removed to prevent duplication.
 
-## 🛡️ Security Features
+Security Notes
 
-### **Authentication**
-- **JWT Tokens:** Stateless authentication for cross-origin compatibility
-- **Google OAuth:** Secure third-party authentication
-- **Token Expiry:** 24-hour token lifetime with automatic refresh
-- **Secure Storage:** Tokens stored in localStorage with automatic cleanup
+JWT tokens are used for authentication with expiration handling. CORS is configured for controlled access. Sensitive values are stored using environment variables. Advanced features like RBAC, rate limiting, and audit logs are not implemented but are recommended for production.
 
-### **API Security**
-- **CORS Configuration:** Strict origin validation
-- **Rate Limiting:** (Recommended for production)
-- **Input Validation:** Mongoose schema validation
-- **Environment Secrets:** Sensitive data in environment variables
+Known Limitations
 
-## 🚀 Deployment
+Campaign delivery is simulated and not connected to real email or SMS services
 
-### **Production Deployment**
+Segments are not automatically refreshed when customer data changes
 
-**Frontend (Vercel):**
-- Automatic deployments from Git
-- Environment variables configured in Vercel dashboard
-- Build command: `npm run build`
-- Output directory: `dist`
+Redis persistence is not enabled by default
 
-**Backend (Render):**
-- Automatic deployments from Git
-- Uses PM2 for process management
-- Environment variables configured in Render dashboard
-- Build command: `npm install`
-- Start command: `npm run start:pm2`
+No WebSocket support for real-time updates
 
-### **Environment Variables (Production)**
+No role-based access control
 
-**Backend (Render):**
-```env
-NODE_ENV=production
-MONGO_URI=mongodb+srv://...
-REDIS_URL=redis://...
-SESSION_SECRET=production-secret
-JWT_SECRET=production-jwt-secret
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-GEMINI_API_KEY=...
-```
+Deployment
 
-**Frontend (Vercel):**
-```env
-VITE_API_URL=https://your-backend.onrender.com
-VITE_GOOGLE_CLIENT_ID=...
-```
+The frontend is deployed on Vercel with automatic Git-based deployments. The backend is deployed on Render and managed using PM2. Environment variables must be configured separately in production environments.
 
-## ⚠️ Known Limitations & Assumptions
+API Overview
 
-### **Technical Limitations**
-1. **Cross-Origin Cookies:** Originally designed for cookie-based sessions, switched to JWT for better cross-origin compatibility
-2. **Redis Persistence:** Uses in-memory Redis; data may be lost if Redis restarts (use Redis persistence in production)
-3. **MongoDB Sessions:** Session store uses MongoDB; requires cleanup for optimal performance
-4. **AI Rate Limits:** Google Gemini API has rate limits; implement queuing for high-volume usage
+Authentication, customer management, order handling, segmentation, campaigns, and AI endpoints are exposed as REST APIs. JWT validation is required for protected routes.
 
-### **Business Logic Assumptions**
-1. **Customer Uniqueness:** Customers are identified by email address
-2. **Order Relationships:** Orders link to customers via email (no foreign key constraints)
-3. **Campaign Delivery:** Simulated delivery; no actual email/SMS integration
-4. **Segment Updates:** Segments are not automatically updated when customer data changes
+Conclusion
 
-### **Scalability Considerations**
-1. **Single Consumer:** One unified consumer processes all queues; scale horizontally for high throughput
-2. **Database Queries:** No advanced indexing; optimize for large datasets
-3. **File Storage:** No file upload handling; add cloud storage for attachments
-4. **Real-time Updates:** No WebSocket implementation for real-time dashboard updates
-
-### **Security Considerations**
-1. **API Rate Limiting:** No built-in rate limiting; implement for production
-2. **Input Sanitization:** Basic validation; add comprehensive sanitization
-3. **Audit Logging:** No audit trail for data changes
-4. **RBAC:** No role-based access control; all authenticated users have full access
-
-### **Development Assumptions**
-1. **Google OAuth Setup:** Assumes Google OAuth application is properly configured
-2. **AI API Access:** Requires Google Gemini API access and quota
-3. **Database Seeding:** No automatic data seeding; requires manual data entry or import
-4. **Error Monitoring:** No integrated error tracking (consider Sentry for production)
-
-## 📚 API Documentation
-
-### **Key Endpoints**
-
-**Authentication:**
-- `POST /auth/google-jwt` - Google OAuth login with JWT
-- `GET /auth/user-jwt` - Verify JWT token
-- `POST /auth/logout` - Logout user
-
-**Customers:**
-- `GET /api/customers` - List all customers
-- `POST /api/customers` - Create customer (queued)
-- `GET /api/customers/:id` - Get customer details
-
-**Orders:**
-- `GET /api/orders` - List all orders
-- `POST /api/orders` - Create order (queued)
-- `GET /api/orders/by-email/:email` - Get customer orders
-
-**Segments & Campaigns:**
-- `POST /api/segments` - Create customer segment
-- `POST /api/campaigns` - Launch marketing campaign
-- `GET /api/campaigns` - List campaign history
-
-**AI Integration:**
-- `POST /api/generate-rules` - Convert natural language to rules
-- `POST /api/generate-messages` - Generate campaign messages
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature-name`
-3. Commit changes: `git commit -am 'Add feature'`
-4. Push to branch: `git push origin feature-name`
-5. Submit a pull request
-
-## 📄 License
-
-This project is licensed under the ISC License - see the package.json file for details.
-
-## 📞 Support
-
-For support, please open an issue in the GitHub repository or contact the development team.
-
----
-
-**Built with ❤️ using modern web technologies and AI integration** 
+This Mini CRM System demonstrates a practical full-stack application using modern frontend tools, a scalable backend, asynchronous processing with Redis, and real AI integration. While simplified in some areas, it provides a solid base for extending into a production-level CRM platform.
