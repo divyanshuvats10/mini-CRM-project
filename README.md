@@ -1,215 +1,126 @@
-Mini CRM System
+# Crmora — Mini CRM with AI Segmentation
 
-This project is a full-stack Customer Relationship Management (CRM) system built to manage customers, orders, segments, and marketing campaigns. The main idea behind this project is to combine traditional CRM features with AI-assisted automation like customer segmentation and campaign message generation. The frontend is built using React and deployed on Vercel, while the backend is developed with Node.js and Express and deployed on Render.
+**🔗 Live demo:** https://mini-crm-two-chi.vercel.app
+(The backend runs on Render's free tier, so the first request after a quiet period can take about 30 seconds.)
 
-Architecture Overview
+![React](https://img.shields.io/badge/React_19-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Redis](https://img.shields.io/badge/Redis_Streams-DC382D?logo=redis&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![Gemini](https://img.shields.io/badge/Google_Gemini-8E75B2?logo=googlegemini&logoColor=white)
 
-The application follows a client–server architecture. The frontend React application handles dashboards, customer data, segments, and campaigns. It communicates with the backend using REST APIs secured with JWT authentication. Axios is used on the frontend with interceptors to attach tokens to requests.
+![Crmora landing page](docs/screenshot.png)
 
-The backend exposes authentication routes, CRUD APIs, AI endpoints, and background services. Redis is used for queues and caching so that heavy operations like analytics updates and order processing do not block API responses. MongoDB is used as the primary database. Google Gemini AI is integrated for natural language processing features.
+A full-stack Customer Relationship Management (CRM) system for managing customers, orders, segments and marketing campaigns. It combines standard CRM features with AI help: you describe a customer segment in plain English and Google Gemini turns it into filter rules, and Gemini also drafts personalised campaign messages.
 
-Features
-Dashboard and Analytics
+## 🏗️ Architecture
 
-The dashboard provides an overview of customers, orders, segments, and campaigns. It displays calculated values such as total customers, spending, and campaign activity. The UI is responsive and styled using Tailwind CSS, with basic visual indicators for analytics.
+```mermaid
+flowchart LR
+    U[User] --> F[React + Vite<br/>Vercel]
+    F -->|REST + JWT| API[Express API<br/>Render]
+    F -->|Google OAuth| G[Google]
+    API -->|XADD customer / order events| RS[(Redis Streams)]
+    RS -->|XREAD| C[Stream consumer<br/>PM2 process]
+    C --> DB[(MongoDB Atlas)]
+    API <--> DB
+    API -->|natural language to rules,<br/>campaign copy| AI[Google Gemini]
+```
 
-Customer Management
+Writes for customers and orders return immediately: the API pushes an event onto a Redis stream, and a separate consumer process (run by PM2) saves it to MongoDB and updates each customer's totals. Failed messages are retried, and processed ones are removed so they are not handled twice.
 
-Users can add, view, and manage customer profiles. Each customer record tracks total spending, visit count, and last activity. Customer creation and updates are processed using Redis queues to improve performance and scalability.
+## ✨ Features
 
-Order Management
+- **Dashboard:** totals for customers, spending, orders and campaign activity.
+- **Customers and orders:** create and view customers and orders. Each customer tracks total spend, visit count and last activity, updated in the background through Redis Streams.
+- **AI segmentation:** type something like *"customers who spent over ₹5,000 and haven't visited in 90 days"* and Gemini turns it into rules. A manual rule builder is also available.
+- **Campaigns:** launch a campaign to a segment with AI-written personalised messages. Delivery is simulated, and every message is logged with its status.
+- **Auth:** Google OAuth sign-in, with JWTs used on every protected API route.
 
-Orders can be created and associated with customers. Each order includes item-level details and contributes to customer analytics such as total spend. Order processing is handled asynchronously using Redis streams.
+## 🛠️ Tech stack
 
-AI-Powered Customer Segmentation
+| Layer | Tools |
+| --- | --- |
+| Frontend | React 19, Vite, Tailwind CSS, React Router, Axios (JWT interceptors), Lucide icons |
+| Backend | Node.js, Express, Passport.js (Google OAuth), JWT |
+| Data | MongoDB + Mongoose, Redis Streams |
+| AI | Google Gemini |
+| Deployment | Vercel (frontend), Render + PM2 (API and consumer), MongoDB Atlas, Redis Cloud |
 
-The system allows users to describe customer segments using plain English. These descriptions are converted into logical rules using Google Gemini AI. A rule builder is also available for manually creating and editing segmentation rules.
+## ⚙️ Local setup
 
-Automated Marketing Campaigns
+### Prerequisites
 
-Marketing campaigns can be launched for selected customer segments. The system generates AI-based personalized messages and simulates delivery across different channels. Campaign history and communication logs are stored with delivery status.
+- Node.js 18+
+- MongoDB (local or Atlas)
+- Redis (local or cloud)
+- Google OAuth client ID and secret
+- Google Gemini API key
 
-Authentication and Security
+### 1. Backend
 
-Authentication is implemented using Google OAuth and JWT tokens. JWT was chosen to ensure proper cross-origin communication between frontend and backend. Tokens are validated for all protected API routes.
-
-Technology Stack
-Frontend
-
-React 19
-
-Vite
-
-Tailwind CSS
-
-React Router DOM
-
-Axios with JWT interceptors
-
-Lucide React
-
-Google OAuth
-
-Backend
-
-Node.js
-
-Express.js
-
-MongoDB with Mongoose
-
-Redis for queues and caching
-
-Passport.js
-
-JWT authentication
-
-AI and External Services
-
-Google Gemini AI for rule generation and campaign messages
-
-Google OAuth for authentication
-
-DevOps and Deployment
-
-Vercel for frontend hosting
-
-Render for backend hosting
-
-PM2 for process management
-
-MongoDB Atlas
-
-Redis Cloud
-
-Local Setup Instructions
-Prerequisites
-
-Node.js (v18 or higher)
-
-MongoDB (local or Atlas)
-
-Redis (local or cloud)
-
-Google OAuth credentials
-
-Google Gemini API key
-
-Backend Setup
-
-Clone the repository and move to the backend directory:
-
-git clone <repository-url>
-cd mini-crm-backend
-
-
-Install dependencies:
-
+```bash
+git clone https://github.com/divyanshuvats10/mini-CRM-project.git
+cd mini-CRM-project/mini-crm-backend
 npm install
+```
 
+Create `mini-crm-backend/.env`:
 
-Create the environment file:
-
-cp .env.example .env
-
-
-Configure environment variables:
-
+```env
 MONGO_URI=mongodb://localhost:27017/mini-crm
 REDIS_URL=redis://localhost:6379
-
-SESSION_SECRET=your-secret
+SESSION_SECRET=your-session-secret
 JWT_SECRET=your-jwt-secret
 GOOGLE_CLIENT_ID=your-client-id
 GOOGLE_CLIENT_SECRET=your-client-secret
-
+GOOGLE_CALLBACK_URL=http://localhost:5000/auth/google/callback
 GEMINI_API_KEY=your-gemini-api-key
-
-NODE_ENV=development
 PORT=5000
+```
 
+Start the API and the stream consumer in two terminals:
 
-Start the backend services:
+```bash
+npm run dev            # API on http://localhost:5000
+npm run consumer-only  # Redis Streams consumer
+```
 
-npm run dev
-npm run consumer-only
+Or run both with PM2: `npm run start:pm2`.
 
-Frontend Setup
+### 2. Frontend
 
-Navigate to the frontend directory:
-
-cd mini-crm-frontend
-
-
-Install dependencies:
-
+```bash
+cd ../mini-crm-frontend
 npm install
-
-
-Create the environment file:
-
 cp env.example .env
+```
 
+Set in `.env`:
 
-Configure environment variables:
-
+```env
 VITE_API_URL=http://localhost:5000
 VITE_GOOGLE_CLIENT_ID=your-client-id
+```
 
+```bash
+npm run dev            # http://localhost:5173
+```
 
-Start the frontend:
+Health check: http://localhost:5000/api/health
 
-npm run dev
+## 📁 Project structure
 
-Application Access
+```
+mini-crm-backend/
+  config/        Passport (Google OAuth) strategy
+  middleware/    JWT auth
+  models/        Customer, Order, Segment, Campaign, CommunicationLog, User
+  routes/        auth, customer, order, segment, campaign, api (AI)
+  services/      Redis Streams consumers
+  ecosystem.config.js   PM2: API + consumer
+mini-crm-frontend/
+  src/           pages, components, auth context, API client
+```
 
-Frontend: http://localhost:5173
+## ⚠️ Known limitations
 
-Backend API: http://localhost:5000
-
-Health Check: http://localhost:5000/api/health
-
-Project Structure
-Backend
-
-The backend is organized into models, routes, middleware, services, and configuration files. Redis consumers handle background processing for customer and order streams. Authentication logic is separated using Passport strategies and middleware.
-
-Frontend
-
-The frontend is structured with reusable components, page-level views, authentication context, and utility files for API communication. Routing is handled using React Router.
-
-AI Integration
-
-Google Gemini AI is used for converting natural language into segmentation rules and for generating campaign messages. Structured prompts are used to ensure predictable outputs. Error handling is added to manage malformed AI responses or API failures.
-
-Queue System Architecture
-
-Redis Streams are used to decouple API requests from background processing. Customer and order events are pushed into streams and processed by a unified consumer. Failed messages are retried, and processed messages are removed to prevent duplication.
-
-Security Notes
-
-JWT tokens are used for authentication with expiration handling. CORS is configured for controlled access. Sensitive values are stored using environment variables. Advanced features like RBAC, rate limiting, and audit logs are not implemented but are recommended for production.
-
-Known Limitations
-
-Campaign delivery is simulated and not connected to real email or SMS services
-
-Segments are not automatically refreshed when customer data changes
-
-Redis persistence is not enabled by default
-
-No WebSocket support for real-time updates
-
-No role-based access control
-
-Deployment
-
-The frontend is deployed on Vercel with automatic Git-based deployments. The backend is deployed on Render and managed using PM2. Environment variables must be configured separately in production environments.
-
-API Overview
-
-Authentication, customer management, order handling, segmentation, campaigns, and AI endpoints are exposed as REST APIs. JWT validation is required for protected routes.
-
-Conclusion
-
-This Mini CRM System demonstrates a practical full-stack application using modern frontend tools, a scalable backend, asynchronous processing with Redis, and real AI integration. While simplified in some areas, it provides a solid base for extending into a production-level CRM platform.
+- Campaign delivery is simulated, not sent through a real email or SMS provider.
+- Segments are not refreshed automatically when customer data changes.
+- No role-based access control, rate limiting or WebSocket updates yet.
