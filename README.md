@@ -5,9 +5,25 @@
 
 ![React](https://img.shields.io/badge/React_19-20232A?logo=react) ![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white) ![Redis](https://img.shields.io/badge/Redis_Streams-DC382D?logo=redis&logoColor=white) ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white) ![Gemini](https://img.shields.io/badge/Google_Gemini-8E75B2?logo=googlegemini&logoColor=white)
 
-![Crmora landing page](docs/screenshot.png)
+![Crmora dashboard](docs/screenshots/dashboard.png)
 
 A full-stack Customer Relationship Management (CRM) system for managing customers, orders, segments and marketing campaigns. It combines standard CRM features with AI help: you describe a customer segment in plain English and Google Gemini turns it into filter rules, and Gemini also drafts personalised campaign messages.
+
+## 📸 Screenshots
+
+All screenshots use the built-in demo dataset.
+
+| | |
+| --- | --- |
+| ![Landing page](docs/screenshots/landing.png) **Landing page:** sign in with Google or open the live demo | ![Customers](docs/screenshots/customers.png) **Customers:** health tiers, search, sort and CSV export |
+| ![Customer detail](docs/screenshots/customer-detail.png) **Customer detail:** key numbers and a timeline of orders and messages | ![Segments](docs/screenshots/segments.png) **Segments:** saved audiences with live sizes |
+| ![AI segment builder](docs/screenshots/segment-builder.png) **AI segment builder:** plain English in, editable rules out | ![Launch campaign](docs/screenshots/launch-campaign.png) **Launch campaign:** pick an audience, let Gemini suggest the message |
+| ![Campaign history](docs/screenshots/campaign-history.png) **Campaign history:** delivery stats per campaign | ![Campaign logs](docs/screenshots/campaign-logs.png) **Campaign logs:** every personalised message and its status |
+
+<p align="center">
+  <img src="docs/screenshots/mobile-dashboard.png" alt="Dashboard on a phone" width="260"><br>
+  <em>Fully responsive: the dashboard on a phone</em>
+</p>
 
 ## 🏗️ Architecture
 
@@ -53,9 +69,9 @@ Writes for customers and orders return immediately: the API pushes an event onto
 
 - Node.js 20+
 - MongoDB (local or Atlas)
-- Redis (local or cloud)
-- Google OAuth client ID and secret
-- Google Gemini API key
+- Redis (local or cloud). Optional: without it the API still runs and writes go straight to MongoDB.
+- Google OAuth client ID (only for Google sign-in; the demo login works without it)
+- Google Gemini API key (only for the AI features)
 
 ### 1. Backend
 
@@ -109,6 +125,8 @@ npm run dev            # http://localhost:5173
 
 Health check (reports MongoDB and Redis status): http://localhost:5000/api/health
 
+Open http://localhost:5173 and click **Explore the live demo** to sign in with sample data, or sign in with Google.
+
 ### Sample data
 
 ```bash
@@ -120,11 +138,39 @@ npm run seed:demo -- --remove # remove it
 
 Demo customers use the `@demo.crmora.dev` domain and demo segments and campaigns belong to the demo user, so removing them never touches real data.
 
+## 🚀 Deployment
+
+**Backend (Render):** create a Web Service from `mini-crm-backend` with build command `npm install` and start command `npm start` (API and consumer in one process). Set these environment variables:
+
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `NODE_ENV` | yes | `production` |
+| `JWT_SECRET` | yes | A long random string. The server refuses to start without it in production. |
+| `MONGO_URI` | yes | MongoDB Atlas connection string |
+| `REDIS_URL` | yes | Redis Cloud URL. If Redis is down the API keeps working and writes go straight to MongoDB. |
+| `GOOGLE_CLIENT_ID` | for Google sign-in | Same value as the frontend's `VITE_GOOGLE_CLIENT_ID` |
+| `GEMINI_API_KEY` | for AI features | |
+| `GEMINI_MODEL` | no | Defaults to `gemini-3.7-flash` |
+| `CORS_ORIGINS` | no | Comma-separated frontend URLs. Defaults to localhost and the project's Vercel domains. |
+| `DEMO_LOGIN` | no | Set to `off` to hide the demo sign-in |
+
+`SESSION_SECRET`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` and `OPENAI_API_KEY` from older versions are no longer used and can be deleted.
+
+To generate a `JWT_SECRET`:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+```
+
+**Frontend (Vercel):** import `mini-crm-frontend` as a Vite project and set `VITE_API_URL` (the Render URL) and `VITE_GOOGLE_CLIENT_ID`. `vercel.json` already rewrites every route to `index.html`. In Google Cloud Console, add the Vercel URL to the OAuth client's **Authorized JavaScript origins**.
+
 ## 📁 Project structure
 
 ```
 mini-crm-backend/
-  lib/           config, MongoDB connection, segment rule → query builder, Gemini client
+  lib/           config, MongoDB connection, segment rule → query builder, Gemini client,
+                 customer tiers, demo dataset
+  scripts/       seed-demo.js (sample data)
   middleware/    JWT auth
   models/        Customer, Order, Segment, Campaign, CommunicationLog, User
   routes/        auth, customer, order, segment, campaign, stats, api (AI)

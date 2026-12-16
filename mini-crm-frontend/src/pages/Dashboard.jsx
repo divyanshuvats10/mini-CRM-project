@@ -106,7 +106,7 @@ function TierBreakdown({ tiers, total }) {
         <p className="text-sm font-semibold text-slate-900">Customer health</p>
         <Link to="/customers" className="text-xs font-medium text-indigo-600 hover:text-indigo-500">Explore</Link>
       </div>
-      <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row lg:flex-col xl:flex-row">
+      <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row lg:flex-col 2xl:flex-row">
         <Donut parts={parts}>
           <div>
             <p className="text-2xl font-bold tabular-nums text-slate-900">{formatNumber(total)}</p>
