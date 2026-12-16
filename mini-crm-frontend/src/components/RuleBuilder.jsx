@@ -1,94 +1,43 @@
-// src/components/RuleBuilder.js
-import React, { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { FIELDS, OPERATORS } from '../utils/rules';
 
-const fields = [
-  { label: 'Total Spend', value: 'totalSpend' },
-  { label: 'Visits', value: 'visits' },
-  { label: 'Last Active (days ago)', value: 'lastActive' }
-];
-
-const operators = [
-  { label: '>', value: '>' },
-  { label: '<', value: '<' },
-  { label: '=', value: '=' },
-  { label: '!=', value: '!=' }
-];
-
-export default function RuleBuilder({ rules = [], setRules }) {
-  const addRule = () => setRules([...rules, { field: '', operator: '', value: '' }]);
-  const updateRule = (idx, key, val) => {
-    const updated = [...rules];
-    updated[idx][key] = val;
-    setRules(updated);
-  };
-  const removeRule = idx => setRules(rules.filter((_, i) => i !== idx));
-
-  const getInputType = (field) => {
-    switch (field) {
-      case 'totalSpend':
-      case 'visits':
-      case 'lastActive':
-        return 'number';
-      default:
-        return 'text';
-    }
-  };
-
-  const getPlaceholder = (field) => {
-    switch (field) {
-      case 'totalSpend':
-        return 'Enter amount';
-      case 'visits':
-        return 'Enter number of visits';
-      case 'lastActive':
-        return 'Enter days ago';
-      default:
-        return 'Enter value';
-    }
-  };
+export default function RuleBuilder({ rules, onChange }) {
+  const update = (i, key, value) => onChange(rules.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
+  const remove = (i) => onChange(rules.filter((_, j) => j !== i));
+  const add = () => onChange([...rules, { field: 'totalSpend', operator: '>', value: '' }]);
 
   return (
-    <div>
-      <h4 className="text-lg font-medium text-gray-700 mb-4">Audience Rules</h4>
-      {rules.map((rule, idx) => (
-        <div key={idx} className="flex flex-wrap gap-2 mb-4 items-center">
-          <select 
-            value={rule.field} 
-            onChange={e => updateRule(idx, 'field', e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-          >
-            <option value="">Select Field</option>
-            {fields.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+    <div className="space-y-3">
+      {rules.map((rule, i) => (
+        <div key={i} className="flex animate-fade-in flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 sm:flex-nowrap">
+          <span className="w-12 shrink-0 text-center text-xs font-semibold uppercase text-slate-400">{i === 0 ? 'Where' : 'And'}</span>
+          <select value={rule.field} onChange={(e) => update(i, 'field', e.target.value)} className="input min-w-0 flex-1 sm:max-w-60" aria-label="Field">
+            {Object.entries(FIELDS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
           </select>
-          <select 
-            value={rule.operator} 
-            onChange={e => updateRule(idx, 'operator', e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-          >
-            <option value="">Select Operator</option>
-            {operators.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          <select value={rule.operator} onChange={(e) => update(i, 'operator', e.target.value)} className="input min-w-0 flex-1 sm:max-w-40" aria-label="Operator">
+            {OPERATORS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-          <input
-            type={getInputType(rule.field)}
-            placeholder={getPlaceholder(rule.field)}
-            value={rule.value}
-            onChange={e => updateRule(idx, 'value', e.target.value)}
-            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            min={rule.field === 'lastActive' ? '0' : undefined}
-          />
-          <button 
-            onClick={() => removeRule(idx)}
-            className="px-3 py-2 text-red-600 hover:text-red-800"
-          >
-            Remove
+          <div className="relative min-w-0 flex-1">
+            <input
+              type="number"
+              min="0"
+              inputMode="decimal"
+              value={rule.value}
+              onChange={(e) => update(i, 'value', e.target.value)}
+              onWheel={(e) => e.currentTarget.blur()}
+              placeholder={FIELDS[rule.field]?.placeholder}
+              className="input pr-14"
+              aria-label="Value"
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">{FIELDS[rule.field]?.unit}</span>
+          </div>
+          <button type="button" onClick={() => remove(i)} className="btn-danger shrink-0 px-2.5" aria-label="Remove rule">
+            <Trash2 className="size-4" />
           </button>
         </div>
       ))}
-      <button 
-        onClick={addRule}
-        className="mt-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-all duration-200"
-      >
-        Add Rule
+      <button type="button" onClick={add} className="btn-secondary w-full border-dashed">
+        <Plus className="size-4" /> Add rule
       </button>
     </div>
   );

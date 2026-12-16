@@ -1,240 +1,130 @@
-// services/unifiedConsumer.js
-require('dotenv').config();
-const { redisClient, connectRedis } = require('../redisClient');
+// Reads customer and order events from Redis Streams and writes them to MongoDB.
+// - Uses its own Redis connection, so its blocking XREAD never delays API writes.
+// - Messages are deleted after they are handled, so a restart re-reads only
+//   what is still pending (reading from 0 is safe).
+// - A message that keeps failing is moved to a "<stream>_dead" stream after
+//   MAX_ATTEMPTS so it can't block the queue forever.
+const { redisClient, STREAMS } = require('../redisClient');
+const { connectMongo } = require('../lib/db');
 const Customer = require('../models/customer');
 const Order = require('../models/order');
-const mongoose = require('mongoose');
 
-console.log('🚀 CONSUMER STARTING - PID:', process.pid);
-console.log('🚀 Environment variables check:');
-console.log('  - MONGO_URI exists:', !!process.env.MONGO_URI);
-console.log('  - REDIS_URL exists:', !!process.env.REDIS_URL);
+const MAX_ATTEMPTS = 5;
+const attempts = new Map();
+let stopping = false;
 
-// Track last processed IDs for each stream
-const lastIds = {
-  customer: '0-0',
-  order: '0-0'
+async function processCustomer(f) {
+  const email = String(f.email || '').toLowerCase().trim();
+  if (!email || !f.name) throw new Error('Customer message is missing name or email');
+  const lastActive = f.lastActive ? new Date(f.lastActive) : new Date();
+  try {
+    await Customer.create({
+      name: f.name,
+      email,
+      totalSpend: Number(f.totalSpend) || 0,
+      lastActive: Number.isNaN(lastActive.getTime()) ? new Date() : lastActive,
+      visits: parseInt(f.visits, 10) || 0,
+    });
+    return 'created';
+  } catch (err) {
+    if (err.code === 11000) return 'duplicate';
+    throw err;
+  }
+}
+
+async function processOrder(f) {
+  const customerEmail = String(f.customerEmail || '').toLowerCase().trim();
+  const amount = Number(f.amount);
+  if (!customerEmail || !(amount > 0)) throw new Error('Order message is missing email or amount');
+  let date = f.date ? new Date(f.date) : new Date();
+  if (Number.isNaN(date.getTime())) date = new Date();
+  let items = [];
+  try { items = JSON.parse(f.items || '[]'); } catch { items = []; }
+  items = (Array.isArray(items) ? items : []).map((i) => (typeof i === 'string' ? i : i?.name)).filter(Boolean);
+
+  await Order.create({ customerEmail, amount, date, items });
+  // Keep the customer's running totals in step with their orders.
+  await Customer.updateOne(
+    { email: customerEmail },
+    { $inc: { totalSpend: amount, visits: 1 }, $max: { lastActive: date } }
+  );
+  return 'created';
+}
+
+const handlers = {
+  [STREAMS.customer]: processCustomer,
+  [STREAMS.order]: processOrder,
 };
 
-// Customer processing logic
-async function processCustomer(fields) {
+async function handle(client, stream, message) {
   try {
-    console.log('Processing customer fields:', fields);
-    
-    const parsedData = {
-      name: fields.name,
-      email: fields.email.toLowerCase().trim(),
-      totalSpend: Number(fields.totalSpend) || 0,
-      lastActive: fields.lastActive ? new Date(fields.lastActive) : new Date(),
-      visits: parseInt(fields.visits) || 0
-    };
-
-    console.log('Parsed customer data:', parsedData);
-
-    if (await Customer.exists({ email: parsedData.email })) {
-      console.log(`Skipping duplicate email: ${parsedData.email}`);
-      return { skipped: true };
-    }
-
-    const customer = await Customer.create(parsedData);
-    console.log('Successfully created customer:', customer);
-    return { success: true };
+    const result = await handlers[stream](message.message);
+    await client.xDel(stream, message.id);
+    attempts.delete(message.id);
+    console.log(`[consumer] ${stream} ${message.id}: ${result}`);
+    return true;
   } catch (err) {
-    console.error('Error in processCustomer:', err);
-    if (err.code === 11000) return { skipped: true };
-    throw err;
+    const n = (attempts.get(message.id) || 0) + 1;
+    attempts.set(message.id, n);
+    console.error(`[consumer] ${stream} ${message.id} failed (attempt ${n}/${MAX_ATTEMPTS}): ${err.message}`);
+    if (n >= MAX_ATTEMPTS) {
+      await client.xAdd(`${stream}_dead`, '*', { ...message.message, error: err.message.slice(0, 500), originalId: message.id });
+      await client.xDel(stream, message.id);
+      attempts.delete(message.id);
+      console.error(`[consumer] moved ${message.id} to ${stream}_dead`);
+    }
+    return false;
   }
 }
 
-// Order processing logic
-async function processOrder(fields) {
-  try {
-    console.log('Processing order fields:', fields);
-    
-    // Parse items more safely
-    let items = [];
-    if (fields.items) {
+async function startConsumer() {
+  await connectMongo();
+  const client = redisClient.duplicate();
+  client.on('error', (err) => console.error('[consumer] Redis error:', err.message));
+  await client.connect();
+  console.log('[consumer] listening on', Object.keys(handlers).join(', '));
+
+  (async function loop() {
+    while (!stopping) {
       try {
-        if (typeof fields.items === 'string') {
-          items = JSON.parse(fields.items);
-        } else if (Array.isArray(fields.items)) {
-          items = fields.items;
-        } else {
-          console.log('Items field is not string or array, defaulting to empty array');
-          items = [];
-        }
-      } catch (parseError) {
-        console.error('Error parsing items JSON:', parseError);
-        console.log('Raw items value:', fields.items);
-        items = []; // Default to empty array if parsing fails
-      }
-    }
-
-    const parsedOrder = {
-      customerEmail: fields.customerEmail,
-      amount: Number(fields.amount) || 0,
-      date: fields.date ? new Date(fields.date) : new Date(),
-      items: items
-    };
-
-    console.log('Parsed order:', parsedOrder);
-    
-    // Validate the date
-    if (parsedOrder.date && isNaN(parsedOrder.date.getTime())) {
-      console.log('Invalid date provided, using current date:', fields.date);
-      parsedOrder.date = new Date();
-    }
-    
-    // Validate required fields
-    if (!parsedOrder.customerEmail) {
-      throw new Error('customerEmail is required');
-    }
-    if (!parsedOrder.amount || parsedOrder.amount <= 0) {
-      throw new Error('amount must be greater than 0');
-    }
-
-    const order = await Order.create(parsedOrder);
-    console.log('Created order:', order);
-    return { success: true };
-  } catch (err) {
-    console.error('Error processing order:', err);
-    console.error('Order fields that failed:', fields);
-    throw err;
-  }
-}
-
-async function consumeStreams() {
-  try {
-    console.log('🔌 Connecting to Redis...');
-    await connectRedis();
-    console.log('🔌 Connecting to MongoDB...');
-    await mongoose.connect(process.env.MONGO_URI);
-    console.log('✅ Connected to Redis and MongoDB');
-    
-    // Check if streams exist
-    try {
-      const customerStreamLength = await redisClient.xLen('customer_stream');
-      const orderStreamLength = await redisClient.xLen('order_stream');
-      console.log(`📊 Initial stream lengths: customer=${customerStreamLength}, order=${orderStreamLength}`);
-    } catch (e) {
-      console.log('⚠️ Could not check initial stream lengths:', e.message);
-    }
-    
-    console.log('🔄 Starting unified consumer for customer and order streams...');
-
-    let loopCount = 0;
-    let lastHeartbeat = Date.now();
-    
-    while (true) {
-      try {
-        loopCount++;
-        
-        // Heartbeat every 10 loops
-        if (loopCount % 10 === 0) {
-          console.log(`💓 Consumer heartbeat - Loop ${loopCount}, Last: ${new Date(lastHeartbeat).toISOString()}`);
-          lastHeartbeat = Date.now();
-        }
-        
-        const streams = [
-          { key: 'customer_stream', id: lastIds.customer },
-          { key: 'order_stream', id: lastIds.order }
-        ];
-
-        console.log(`👂 [Loop ${loopCount}] Waiting for messages on streams:`, streams.map(s => `${s.key}(${s.id})`).join(', '));
-        
-        const response = await redisClient.xRead(
-          streams,
-          { BLOCK: 5000, COUNT: 10 }
+        // Always read from the start: handled messages are deleted, so only
+        // pending ones (including retries) come back.
+        const response = await client.xRead(
+          Object.keys(handlers).map((key) => ({ key, id: '0-0' })),
+          { BLOCK: 5000, COUNT: 20 }
         );
-
-        if (!response) {
-          console.log(`⏳ [Loop ${loopCount}] No new messages. Waiting...`);
+        if (!response || !response.length) {
+          // XREAD from 0 returns immediately when the stream is empty but
+          // exists; pause briefly so we don't spin.
+          await new Promise((r) => setTimeout(r, 500));
           continue;
         }
-
-        console.log(`📨 [Loop ${loopCount}] Received response from Redis streams:`, response.length, 'streams with data');
-
-        for (const stream of response) {
-          const streamName = stream.name;
-          console.log(`📥 Processing ${stream.messages.length} messages from ${streamName}`);
-          
-          for (const message of stream.messages) {
-            try {
-              console.log(`🔍 Processing message ID: ${message.id} from ${streamName}`);
-              console.log('Message data:', message.message);
-              
-              let result;
-              if (streamName === 'customer_stream') {
-                console.log('👤 Processing customer message...');
-                result = await processCustomer(message.message);
-                console.log('👤 Customer processing result:', result);
-              } else if (streamName === 'order_stream') {
-                console.log('🛒 Processing order message...');
-                try {
-                  result = await processOrder(message.message);
-                  console.log('🛒 Order processing result:', result);
-                } catch (orderError) {
-                  console.error('🛒 CRITICAL: Order processing failed!', orderError);
-                  console.error('🛒 Failed message data:', message.message);
-                  throw orderError; // Re-throw to see if this is causing crashes
-                }
-              }
-
-              if (result?.success || result?.skipped) {
-                // Delete the message from the stream after successful processing or if skipped
-                try {
-                  await redisClient.xDel(streamName, message.id);
-                  console.log(`🗑️  Deleted processed message ${message.id} from ${streamName}`);
-                } catch (delError) {
-                  console.error(`⚠️ Failed to delete message ${message.id} from ${streamName}:`, delError.message);
-                }
-                
-                if (result?.success) {
-                  console.log(`✅ Successfully processed ${streamName} message ${message.id}`);
-                } else if (result?.skipped) {
-                  console.log(`⏭️  Skipped ${streamName} message ${message.id} (duplicate)`);
-                }
-              }
-              
-              // Update last processed ID for this stream
-              lastIds[streamName.split('_')[0]] = message.id;
-              console.log(`📍 Updated lastId for ${streamName.split('_')[0]} to ${message.id}`);
-            } catch (err) {
-              console.error(`❌ Error processing ${streamName} message ${message.id}:`, err.message);
-              console.error('Full error:', err);
-              console.error('❌ CONSUMER MIGHT CRASH HERE - Error in message processing');
-              
-              // Don't update lastId if processing failed - we'll retry this message
-              console.log(`🔄 Will retry message ${message.id} on next loop`);
-            }
+        let hadFailure = false;
+        for (const { name, messages } of response) {
+          for (const message of messages) {
+            if (!(await handle(client, name, message))) hadFailure = true;
           }
         }
+        // Back off before retrying failed messages.
+        if (hadFailure) await new Promise((r) => setTimeout(r, 2000));
       } catch (err) {
-        console.error(`❌ [Loop ${loopCount}] Stream error:`, err.message);
-        console.error('Full stream error:', err);
-        console.log('⏳ Waiting 5 seconds before retry...');
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        console.error('[consumer] stream read error:', err.message);
+        await new Promise((r) => setTimeout(r, 5000));
       }
     }
-  } catch (err) {
-    console.error('💥 Fatal error in consumeStreams:', err);
-    console.error('Error stack:', err.stack);
-    
-    // Try to reconnect after fatal error
-    console.log('🔄 Attempting to restart consumer in 10 seconds...');
-    setTimeout(() => {
-      console.log('🔄 Restarting consumer...');
-      consumeStreams().catch(e => {
-        console.error('💥 Consumer restart failed:', e);
-        process.exit(1);
-      });
-    }, 10000);
-  }
+    await client.quit().catch(() => {});
+  })();
+
+  return client;
 }
 
-// Start consumer with error handling
-console.log('🚀 Initializing unified consumer...');
-consumeStreams().catch(err => {
-  console.error('💥 Consumer crashed:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  startConsumer().catch((err) => {
+    console.error('[consumer] failed to start:', err);
+    process.exit(1);
+  });
+  process.on('SIGTERM', () => { stopping = true; });
+  process.on('SIGINT', () => { stopping = true; });
+}
+
+module.exports = { startConsumer, processCustomer, processOrder };

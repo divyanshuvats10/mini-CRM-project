@@ -1,206 +1,45 @@
 const express = require('express');
-const router = express.Router();
-const passport = require('passport');
-const { OAuth2Client } = require('google-auth-library');
 const jwt = require('jsonwebtoken');
-const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
-const User = require('../models/user'); // Make sure you have this model
+const { OAuth2Client } = require('google-auth-library');
+const User = require('../models/user');
+const { jwtSecret, googleClientId } = require('../lib/config');
+const { requireAuth } = require('../middleware/auth');
 
-// Redirect-based OAuth (keep this if you want both flows)
-router.get('/auth/google',
-  passport.authenticate('google', { scope: ['profile', 'email'] })
-);
+const router = express.Router();
+const client = new OAuth2Client(googleClientId);
 
-router.get('/auth/google/callback',
-  passport.authenticate('google', { failureRedirect: '/login' }),
-  (req, res) => {
-    res.redirect('/');
-  }
-);
+const publicUser = (u) => ({ _id: u._id, name: u.name, email: u.email, picture: u.picture });
 
-// POST route for credential verification (for @react-oauth/google)
-router.post('/auth/google', async (req, res) => {
-  const { credential } = req.body;
+// Exchange a Google ID token (from @react-oauth/google) for our own JWT.
+router.post('/google-jwt', async (req, res) => {
+  const { credential } = req.body || {};
+  if (!credential) return res.status(400).json({ error: 'Missing Google credential.' });
+  if (!googleClientId) return res.status(503).json({ error: 'Google sign-in is not configured on the server.' });
+
+  let payload;
   try {
-    console.log('🔐 Attempting Google authentication...');
-    console.log('🌐 Request origin:', req.headers.origin);
-    console.log('🍪 Incoming cookies:', req.headers.cookie);
-    
-    const ticket = await client.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-    const payload = ticket.getPayload();
-    console.log('👤 Google user payload:', payload.name, payload.email);
-    
-    // Find or create user
-    let user = await User.findOne({ googleId: payload.sub });
-    if (!user) {
-      console.log('👤 Creating new user...');
-      user = await User.create({
-        googleId: payload.sub,
-        name: payload.name,
-        email: payload.email,
-      });
-    } else {
-      console.log('👤 Existing user found');
-    }
-    
-    // Log in the user (set session)
-    req.login(user, (err) => {
-      if (err) {
-        console.error('🚨 Login failed:', err);
-        return res.status(500).json({ error: 'Login failed' });
-      }
-      console.log('✅ User logged in successfully:', user.name);
-      console.log('🍪 Session ID after login:', req.sessionID);
-      
-      // Explicitly set CORS headers for this response
-      const origin = req.headers.origin;
-      if (origin) {
-        res.header('Access-Control-Allow-Origin', origin);
-        res.header('Access-Control-Allow-Credentials', 'true');
-      }
-      
-      res.json({ success: true, user });
-    });
-  } catch (error) {
-    console.error('🚨 Google auth error:', error);
-    res.status(400).json({ error: 'Invalid credential' });
+    const ticket = await client.verifyIdToken({ idToken: credential, audience: googleClientId });
+    payload = ticket.getPayload();
+  } catch {
+    return res.status(401).json({ error: 'Google sign-in could not be verified.' });
   }
+
+  const user = await User.findOneAndUpdate(
+    { googleId: payload.sub },
+    { name: payload.name, email: payload.email, picture: payload.picture },
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+  );
+
+  const token = jwt.sign({ userId: String(user._id), email: user.email }, jwtSecret, { expiresIn: '24h' });
+  res.json({ user: publicUser(user), token });
 });
 
-// Alternative: JWT-based authentication
-router.post('/auth/google-jwt', async (req, res) => {
-  const { credential } = req.body;
-  try {
-    console.log('🔐 Attempting Google authentication with JWT...');
-    
-    const ticket = await client.verifyIdToken({
-      idToken: credential,
-      audience: process.env.GOOGLE_CLIENT_ID,
-    });
-    const payload = ticket.getPayload();
-    console.log('👤 Google user payload:', payload.name, payload.email);
-    
-    // Find or create user
-    let user = await User.findOne({ googleId: payload.sub });
-    if (!user) {
-      console.log('👤 Creating new user...');
-      user = await User.create({
-        googleId: payload.sub,
-        name: payload.name,
-        email: payload.email,
-      });
-    } else {
-      console.log('👤 Existing user found');
-    }
-    
-    // Generate JWT token
-    const token = jwt.sign(
-      { userId: user._id, email: user.email },
-      process.env.JWT_SECRET || 'your-secret-key',
-      { expiresIn: '24h' }
-    );
-    
-    console.log('✅ User logged in with JWT successfully:', user.name);
-    
-    res.json({ 
-      success: true, 
-      user, 
-      token,
-      message: 'Login successful' 
-    });
-  } catch (error) {
-    console.error('🚨 Google auth with JWT error:', error);
-    res.status(400).json({ error: 'Invalid credential' });
-  }
+router.get('/user-jwt', requireAuth, async (req, res) => {
+  const user = await User.findById(req.auth.userId);
+  res.json({ user: user ? publicUser(user) : null });
 });
 
-// JWT-based user check
-router.get('/auth/user-jwt', async (req, res) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.json({ user: null });
-    }
-    
-    const token = authHeader.substring(7);
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
-    
-    const user = await User.findById(decoded.userId);
-    if (!user) {
-      return res.json({ user: null });
-    }
-    
-    console.log('✅ JWT user verified:', user.name);
-    res.json({ user });
-  } catch (error) {
-    console.error('🚨 JWT verification failed:', error);
-    res.json({ user: null });
-  }
-});
-
-// Check current user session
-router.get('/auth/user', (req, res) => {
-  console.log('🔍 Checking user session...');
-  console.log('🍪 Session ID:', req.sessionID);
-  console.log('🔐 Is authenticated:', req.isAuthenticated());
-  console.log('👤 User in session:', req.user ? req.user.name : 'None');
-  console.log('🌐 Origin:', req.headers.origin);
-  console.log('🍪 Cookies received:', req.headers.cookie || 'None');
-  console.log('🍪 Raw cookie header:', req.headers.cookie);
-  
-  // Explicitly set CORS headers for this response
-  const origin = req.headers.origin;
-  if (origin) {
-    res.header('Access-Control-Allow-Origin', origin);
-    res.header('Access-Control-Allow-Credentials', 'true');
-  }
-  
-  if (req.isAuthenticated()) {
-    console.log('✅ User is authenticated');
-    res.json({ user: req.user });
-  } else {
-    console.log('❌ User is not authenticated');
-    res.json({ user: null });
-  }
-});
-
-// GET logout (for redirect-based flows)
-router.get('/auth/logout', (req, res, next) => {
-  console.log('🚪 GET logout initiated');
-  req.logout(function(err) {
-    if (err) { return next(err); }
-    req.session.destroy((err) => {
-      if (err) { return next(err); }
-      res.clearCookie('sessionId');
-      console.log('✅ GET logout successful');
-      res.redirect('/');
-    });
-  });
-});
-
-// POST logout (for API-based flows)
-router.post('/auth/logout', (req, res, next) => {
-  console.log('🚪 POST logout initiated');
-  console.log('🍪 Session ID:', req.sessionID);
-  
-  req.logout(function(err) {
-    if (err) { 
-      console.error('🚨 Logout error:', err);
-      return next(err); 
-    }
-    req.session.destroy((err) => {
-      if (err) { 
-        console.error('🚨 Session destroy error:', err);
-        return next(err); 
-      }
-      res.clearCookie('sessionId');
-      console.log('✅ POST logout successful');
-      res.json({ success: true, message: 'Logged out successfully' });
-    });
-  });
-});
+// JWTs are stateless; the client drops its token. Kept so old clients don't error.
+router.post('/logout', (req, res) => res.json({ success: true }));
 
 module.exports = router;

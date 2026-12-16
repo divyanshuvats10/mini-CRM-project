@@ -1,9 +1,11 @@
-// main.js
+// Runs the API and the Redis stream consumer in one process (used on Render).
+// For separate processes, use `npm run start:pm2` (see ecosystem.config.js).
+const { start } = require('./app');
+const { startConsumer } = require('./services/unifiedConsumer');
 
-console.log("🔧 Starting app.js...");
-require('./app'); // your Express app
-
-console.log("🛠️  Starting otherScript.js...");
-require('./services/unifiedConsumer'); // your custom background logic
-
-console.log("✅ All services started.");
+start()
+  .then(() => startConsumer())
+  .catch((err) => {
+    console.error('Startup failed:', err);
+    process.exit(1);
+  });

@@ -1,170 +1,119 @@
-import React, { useState, useEffect } from 'react';
-import api from '../utils/api';
-import { useParams, Link } from 'react-router-dom';
-import Navbar from '../components/Navbar';
+import { useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { CheckCircle2, XCircle, Users, Inbox } from 'lucide-react';
+import { useApi } from '../hooks/useApi';
+import { Avatar, Badge, EmptyState, ErrorState, LoadingBlock, PageHeader, SearchInput, StatCard } from '../components/ui';
+import { formatDateTime, formatNumber } from '../utils/format';
+
+const TABS = [
+  { key: 'ALL', label: 'All' },
+  { key: 'SENT', label: 'Delivered' },
+  { key: 'FAILED', label: 'Failed' },
+];
 
 export default function CampaignLogs() {
   const { campaignId } = useParams();
-  const [logs, setLogs] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const campaign = useApi(`/api/campaigns/${campaignId}`);
+  const logs = useApi(`/api/campaigns/${campaignId}/logs`);
+  const [tab, setTab] = useState('ALL');
+  const [query, setQuery] = useState('');
 
-  useEffect(() => {
-    setIsLoading(true);
-    api.get(`/api/campaigns/${campaignId}/logs`)
-      .then(res => {
-        setLogs(res.data);
-        setIsLoading(false);
-      })
-      .catch(err => {
-        console.error('Error fetching logs:', err);
-        setError(err.response?.data?.error || 'Failed to load campaign logs. Please try again later.');
-        setIsLoading(false);
-      });
-  }, [campaignId]);
-
-  const getStatusBadge = (status) => {
-    const statusConfig = {
-      SENT: {
-        color: 'bg-green-100 text-green-800',
-        icon: (
-          <svg className="h-4 w-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-          </svg>
-        )
-      },
-      FAILED: {
-        color: 'bg-red-100 text-red-800',
-        icon: (
-          <svg className="h-4 w-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        )
-      }
-    };
-
-    const config = statusConfig[status] || {
-      color: 'bg-gray-100 text-gray-800',
-      icon: (
-        <svg className="h-4 w-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      )
-    };
-
-    return (
-      <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${config.color}`}>
-        {config.icon}
-        {status}
-      </span>
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (logs.data || []).filter(
+      (l) =>
+        (tab === 'ALL' || l.status === tab) &&
+        (!q || l.customerId?.name?.toLowerCase().includes(q) || l.customerId?.email?.toLowerCase().includes(q))
     );
-  };
+  }, [logs.data, tab, query]);
+
+  if (campaign.loading) return <LoadingBlock label="Loading campaign…" />;
+  if (campaign.error) return <div className="card"><ErrorState message={campaign.error} onRetry={campaign.reload} /></div>;
+
+  const c = campaign.data;
+  const total = c.stats.sent + c.stats.failed;
+  const counts = { ALL: logs.data?.length || 0, SENT: c.stats.sent, FAILED: c.stats.failed };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600">
-            Campaign Delivery Logs
-          </h1>
-          <p className="mt-3 text-lg text-gray-600">
-            Campaign ID: {campaignId}
-          </p>
-        </div>
+    <>
+      <PageHeader
+        back={{ to: '/campaigns/history', label: 'Campaign history' }}
+        title={c.name}
+        description={`Sent ${formatDateTime(c.createdAt)} to ${c.segmentId?.name || 'a deleted segment'}`}
+      />
 
-        <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
-          {isLoading ? (
-            <div className="p-8 flex justify-center items-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-            </div>
-          ) : error ? (
-            <div className="p-8">
-              <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-xl">
-                {error}
-              </div>
-            </div>
-          ) : logs.length === 0 ? (
-            <div className="p-8 text-center">
-              <div className="text-gray-500">No delivery logs found for this campaign.</div>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead>
-                  <tr className="bg-gray-50">
-                    <th scope="col" className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Customer
-                    </th>
-                    <th scope="col" className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Contact
-                    </th>
-                    <th scope="col" className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th scope="col" className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Message
-                    </th>
-                    <th scope="col" className="px-6 py-4 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Sent At
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {logs.map(log => (
-                    <tr key={log._id} className="hover:bg-gray-50 transition-colors duration-200">
-                      <td className="px-6 py-4">
-                        <div className="flex items-center">
-                          <div className="flex-shrink-0 h-10 w-10">
-                            <div className="h-10 w-10 rounded-full bg-indigo-100 flex items-center justify-center">
-                              <span className="text-indigo-600 font-medium">
-                                {log.customerId?.name?.charAt(0) || '?'}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="ml-4">
-                            <div className="text-sm font-medium text-gray-900">
-                              {log.customerId?.name || 'Unknown Customer'}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm text-gray-900">{log.customerId?.email || 'No email'}</div>
-                      </td>
-                      <td className="px-6 py-4">
-                        {getStatusBadge(log.status)}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm text-gray-900 line-clamp-2">{log.message}</div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-sm text-gray-900">
-                          {new Date(log.sentAt).toLocaleDateString()}
-                        </div>
-                        <div className="text-sm text-gray-500">
-                          {new Date(log.sentAt).toLocaleTimeString()}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-6 flex justify-center">
-          <Link
-            to="/campaigns/history"
-            className="inline-flex items-center px-6 py-3 border border-transparent text-base font-medium rounded-xl text-indigo-700 bg-indigo-100 hover:bg-indigo-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-200"
-          >
-            <svg className="h-5 w-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-            </svg>
-            Back to Campaign History
-          </Link>
-        </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard label="Audience" icon={Users} tone="indigo" value={formatNumber(c.stats.audienceSize)} />
+        <StatCard label="Delivered" icon={CheckCircle2} tone="emerald" value={formatNumber(c.stats.sent)} hint={total ? `${Math.round((c.stats.sent / total) * 100)}% delivery rate` : undefined} />
+        <StatCard label="Failed" icon={XCircle} tone="amber" value={formatNumber(c.stats.failed)} />
       </div>
-    </div>
+
+      <div className="card mt-6 p-5">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Message template</p>
+        <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.message}</p>
+      </div>
+
+      <div className="card mt-6 overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${tab === t.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+              >
+                {t.label} <span className="ml-1 tabular-nums text-slate-400">{counts[t.key]}</span>
+              </button>
+            ))}
+          </div>
+          <SearchInput value={query} onChange={setQuery} placeholder="Search recipients" />
+        </div>
+
+        {logs.loading ? (
+          <LoadingBlock label="Loading delivery log…" />
+        ) : logs.error ? (
+          <ErrorState message={logs.error} onRetry={logs.reload} />
+        ) : !filtered.length ? (
+          <EmptyState icon={Inbox} title="Nothing here" description="No messages match this filter." />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full">
+              <thead className="bg-slate-50/60">
+                <tr>
+                  <th className="table-head">Recipient</th>
+                  <th className="table-head">Status</th>
+                  <th className="table-head">Message</th>
+                  <th className="table-head">Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((l) => (
+                  <tr key={l._id} className="hover:bg-slate-50">
+                    <td className="table-cell">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={l.customerId?.name} size="size-8" />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-900">{l.customerId?.name || 'Deleted customer'}</p>
+                          <p className="truncate text-xs text-slate-500">{l.customerId?.email}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="table-cell">
+                      {l.status === 'SENT' ? (
+                        <Badge color="green"><CheckCircle2 className="size-3" /> Delivered</Badge>
+                      ) : (
+                        <Badge color="red"><XCircle className="size-3" /> Failed</Badge>
+                      )}
+                    </td>
+                    <td className="table-cell max-w-md"><p className="line-clamp-2 text-slate-600">{l.message}</p></td>
+                    <td className="table-cell whitespace-nowrap text-xs text-slate-500">{formatDateTime(l.sentAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

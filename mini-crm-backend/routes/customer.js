@@ -1,79 +1,55 @@
 const express = require('express');
-const router = express.Router();
 const Customer = require('../models/customer');
-const { redisClient } = require('../redisClient'); // Make sure this exports a connected client
+const { redisClient, STREAMS } = require('../redisClient');
+const { validObjectId } = require('../middleware/auth');
 
-// Create customer (push to Redis Stream)
+const router = express.Router();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Queue a new customer on the Redis stream; the consumer saves it.
 router.post('/', async (req, res) => {
-  try {
-    // Basic validation (customize as needed)
-    const { name, email, totalSpend, lastActive, visits } = req.body;
-    if (!name || !email) {
-      return res.status(400).json({ error: 'Name and email are required.' });
-    }
+  const { name, email, totalSpend, lastActive, visits } = req.body || {};
+  if (!name?.trim() || !email?.trim()) return res.status(400).json({ error: 'Name and email are required.' });
+  if (!EMAIL_RE.test(email.trim())) return res.status(400).json({ error: 'Please enter a valid email address.' });
+  const spend = Number(totalSpend || 0);
+  const visitCount = Number(visits || 0);
+  if (!(spend >= 0) || !(visitCount >= 0)) return res.status(400).json({ error: 'Spend and visits must be zero or more.' });
+  if (lastActive && Number.isNaN(new Date(lastActive).getTime())) return res.status(400).json({ error: 'Last active date is invalid.' });
 
-    // Flatten data for Redis Stream (all values must be strings)
-    const customerData = {
-      name: String(name),
-      email: String(email),
-      totalSpend: String(totalSpend || ''),
-      lastActive: String(lastActive || ''),
-      visits: String(visits || '')
-    };
-
-    // Add to Redis Stream
-    await redisClient.xAdd('customer_stream', '*', customerData);
-
-    res.status(202).json({ message: 'Customer data queued for processing' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  const normalizedEmail = email.trim().toLowerCase();
+  if (await Customer.exists({ email: normalizedEmail })) {
+    return res.status(409).json({ error: 'A customer with this email already exists.' });
   }
+
+  await redisClient.xAdd(STREAMS.customer, '*', {
+    name: name.trim(),
+    email: normalizedEmail,
+    totalSpend: String(spend),
+    lastActive: lastActive ? new Date(lastActive).toISOString() : '',
+    visits: String(Math.floor(visitCount)),
+  });
+  res.status(202).json({ message: 'Customer queued for processing.' });
 });
 
-// List customers (read from MongoDB)
 router.get('/', async (req, res) => {
-  try {
-    const customers = await Customer.find();
-    res.json(customers);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  const customers = await Customer.find().sort({ createdAt: -1, _id: -1 }).lean();
+  res.json(customers);
 });
 
-// Get total count of customers
 router.get('/count', async (req, res) => {
-  try {
-    const count = await Customer.countDocuments();
-    res.json({ count });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  res.json({ count: await Customer.countDocuments() });
 });
 
-// Get customer by email
 router.get('/by-email/:email', async (req, res) => {
-  try {
-    const customer = await Customer.findOne({ email: req.params.email });
-    if (!customer) {
-      return res.status(404).json({ error: 'Customer not found' });
-    }
-    res.json(customer);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  const customer = await Customer.findOne({ email: req.params.email.toLowerCase() }).lean();
+  if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+  res.json(customer);
 });
 
-// Get single customer by ID
-router.get('/:id', async (req, res) => {
-  try {
-    const customer = await Customer.findById(req.params.id);
-    if (!customer) {
-      return res.status(404).json({ error: 'Customer not found' });
-    }
-    res.json(customer);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+router.get('/:id', validObjectId(), async (req, res) => {
+  const customer = await Customer.findById(req.params.id).lean();
+  if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+  res.json(customer);
 });
 
 module.exports = router;

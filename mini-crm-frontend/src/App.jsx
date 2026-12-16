@@ -1,136 +1,70 @@
-import './App.css';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import api from './utils/api';
-import HomePage from './pages/HomePage';
+import { ToastProvider } from './context/ToastContext';
+import Layout from './components/Layout';
+import { LoadingBlock } from './components/ui';
+import Landing from './pages/Landing';
+import Dashboard from './pages/Dashboard';
+import Customers from './pages/Customers';
+import CustomerDetail from './pages/CustomerDetail';
+import NewCustomer from './pages/NewCustomer';
+import Orders from './pages/Orders';
+import OrderDetail from './pages/OrderDetail';
+import NewOrder from './pages/NewOrder';
+import Segments from './pages/Segments';
 import CreateSegment from './pages/CreateSegment';
+import LaunchCampaign from './pages/LaunchCampaign';
 import CampaignHistory from './pages/CampaignHistory';
 import CampaignLogs from './pages/CampaignLogs';
-import LoginPage from './pages/LoginPage';
-import LogoutPage from './pages/LogoutPage';
-import CustomersPage from './pages/CustomersPage';
-import CustomerDetail from './pages/CustomerDetail';
-import OrdersPage from './pages/OrdersPage';
-import OrderDetail from './pages/OrderDetail';
-import CustomerForm from './components/CustomerForm';
-import OrderForm from './components/OrderForm';
-import Navbar from './components/Navbar';
-import LaunchCampaign from './pages/LaunchCampaign';
+import NotFound from './pages/NotFound';
 
-function ProtectedRoute({ children }) {
+function RequireAuth({ children }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
-  
-  if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-  
+  if (loading) return <div className="grid min-h-screen place-items-center"><LoadingBlock label="Signing you in…" /></div>;
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
   return children;
 }
 
-function App() {
+function Home() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="grid min-h-screen place-items-center"><LoadingBlock label="Signing you in…" /></div>;
+  return user ? <Layout /> : <Landing />;
+}
+
+export default function App() {
   return (
     <AuthProvider>
-      <Router>
-        <Navbar />
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/segments/create" element={
-            <ProtectedRoute>
-              <CreateSegment />
-            </ProtectedRoute>
-          } />
-          <Route path="/campaigns/history" element={
-            <ProtectedRoute>
-              <CampaignHistory />
-            </ProtectedRoute>
-          } />
-          <Route path="/campaigns/:campaignId/logs" element={
-            <ProtectedRoute>
-              <CampaignLogs />
-            </ProtectedRoute>
-          } />
-          <Route path="/customers" element={
-            <ProtectedRoute>
-              <CustomersPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/customers/:id" element={
-            <ProtectedRoute>
-              <CustomerDetail />
-            </ProtectedRoute>
-          } />
-          <Route
-            path="/add-customer"
-            element={
-              <ProtectedRoute>
-                <CustomerForm onAdd={(data) => {
-                  api.post('/api/customers', data)
-                    .then(res => {
-                      console.log('Customer added:', res.data);
-                      alert('Customer data successfully ingested! The information has been added to the processing queue.');
-                      // Optionally redirect or show a toast
-                    })
-                    .catch(err => {
-                      console.error(err);
-                      alert('Error adding customer. Please try again.');
-                    });
-                }} />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/orders" element={
-            <ProtectedRoute>
-              <OrdersPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/orders/:id" element={
-            <ProtectedRoute>
-              <OrderDetail />
-            </ProtectedRoute>
-          } />
-          <Route
-            path="/add-order"
-            element={
-              <ProtectedRoute>
-                <OrderForm
-                  onAdd={(data) => {
-                    api.post('/api/orders', data)
-                      .then(res => {
-                        console.log('Order added:', res.data);
-                        alert('Order data successfully ingested! The information has been added to the processing queue.');
-                        // Optionally redirect or show a toast
-                      })
-                      .catch(err => {
-                        console.error(err);
-                        alert('Error adding order. Please try again.');
-                      });
-                  }}
-                />
-              </ProtectedRoute>
-            }
-          />
-          <Route path="/campaigns/launch" element={
-            <ProtectedRoute>
-              <LaunchCampaign />
-            </ProtectedRoute>
-          } />
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Landing />} />
+            <Route path="/logout" element={<Navigate to="/" replace />} />
 
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/logout" element={<LogoutPage />} />
-          <Route path="*" element={<div>Welcome to Mini CRM! Select an option above.</div>} />
-        </Routes>
-      </Router>
+            <Route path="/" element={<Home />}>
+              <Route index element={<Dashboard />} />
+            </Route>
+
+            <Route element={<RequireAuth><Layout /></RequireAuth>}>
+              <Route path="/customers" element={<Customers />} />
+              <Route path="/customers/new" element={<NewCustomer />} />
+              <Route path="/customers/:id" element={<CustomerDetail />} />
+              <Route path="/orders" element={<Orders />} />
+              <Route path="/orders/new" element={<NewOrder />} />
+              <Route path="/orders/:id" element={<OrderDetail />} />
+              <Route path="/segments" element={<Segments />} />
+              <Route path="/segments/create" element={<CreateSegment />} />
+              <Route path="/campaigns/launch" element={<LaunchCampaign />} />
+              <Route path="/campaigns/history" element={<CampaignHistory />} />
+              <Route path="/campaigns/:campaignId/logs" element={<CampaignLogs />} />
+              {/* Old URLs */}
+              <Route path="/add-customer" element={<Navigate to="/customers/new" replace />} />
+              <Route path="/add-order" element={<Navigate to="/orders/new" replace />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 }
-
-export default App;

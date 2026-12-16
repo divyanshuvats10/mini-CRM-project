@@ -23,22 +23,22 @@ flowchart LR
     API -->|natural language to rules,<br/>campaign copy| AI[Google Gemini]
 ```
 
-Writes for customers and orders return immediately: the API pushes an event onto a Redis stream, and a separate consumer process (run by PM2) saves it to MongoDB and updates each customer's totals. Failed messages are retried, and processed ones are removed so they are not handled twice.
+Writes for customers and orders return immediately: the API pushes an event onto a Redis stream, and the consumer saves it to MongoDB. Each order also updates the customer's total spend, visit count and last-active date. The consumer uses its own Redis connection, so its blocking reads never slow down the API. Processed messages are removed; a message that fails 5 times is moved to a `<stream>_dead` stream instead of blocking the queue.
 
 ## ✨ Features
 
-- **Dashboard:** totals for customers, spending, orders and campaign activity.
+- **Dashboard:** customers, lifetime revenue, a 30-day revenue chart, recent campaigns and top customers.
 - **Customers and orders:** create and view customers and orders. Each customer tracks total spend, visit count and last activity, updated in the background through Redis Streams.
-- **AI segmentation:** type something like *"customers who spent over ₹5,000 and haven't visited in 90 days"* and Gemini turns it into rules. A manual rule builder is also available.
+- **AI segmentation:** type something like *"customers who spent over ₹5,000 and haven't visited in 90 days"* and Gemini turns it into rules. A manual rule builder with a live audience-size preview is also available.
 - **Campaigns:** launch a campaign to a segment with AI-written personalised messages. Delivery is simulated, and every message is logged with its status.
-- **Auth:** Google OAuth sign-in, with JWTs used on every protected API route.
+- **Auth:** Google sign-in, exchanged for a JWT that every `/api` route requires.
 
 ## 🛠️ Tech stack
 
 | Layer | Tools |
 | --- | --- |
-| Frontend | React 19, Vite, Tailwind CSS, React Router, Axios (JWT interceptors), Lucide icons |
-| Backend | Node.js, Express, Passport.js (Google OAuth), JWT |
+| Frontend | React 19, Vite 8, Tailwind CSS 4, React Router 7, Axios (JWT interceptors), Lucide icons |
+| Backend | Node.js 20+, Express 5, Google ID-token verification, JWT, Helmet, rate limiting |
 | Data | MongoDB + Mongoose, Redis Streams |
 | AI | Google Gemini |
 | Deployment | Vercel (frontend), Render + PM2 (API and consumer), MongoDB Atlas, Redis Cloud |
@@ -47,7 +47,7 @@ Writes for customers and orders return immediately: the API pushes an event onto
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20+
 - MongoDB (local or Atlas)
 - Redis (local or cloud)
 - Google OAuth client ID and secret
@@ -66,23 +66,23 @@ Create `mini-crm-backend/.env`:
 ```env
 MONGO_URI=mongodb://localhost:27017/mini-crm
 REDIS_URL=redis://localhost:6379
-SESSION_SECRET=your-session-secret
-JWT_SECRET=your-jwt-secret
+JWT_SECRET=a-long-random-string        # required when NODE_ENV=production
 GOOGLE_CLIENT_ID=your-client-id
-GOOGLE_CLIENT_SECRET=your-client-secret
-GOOGLE_CALLBACK_URL=http://localhost:5000/auth/google/callback
 GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-3.7-flash          # optional
+CORS_ORIGINS=http://localhost:5173     # optional, comma-separated
 PORT=5000
 ```
 
-Start the API and the stream consumer in two terminals:
+Start the API and the stream consumer together:
 
 ```bash
-npm run dev            # API on http://localhost:5000
-npm run consumer-only  # Redis Streams consumer
+npm run dev            # API + consumer on http://localhost:5000
 ```
 
-Or run both with PM2: `npm run start:pm2`.
+Or run them as separate processes: `npm run start:api` and `npm run consumer-only`, or both with PM2: `npm run start:pm2`.
+
+Run the unit tests with `npm test`.
 
 ### 2. Frontend
 
@@ -103,24 +103,28 @@ VITE_GOOGLE_CLIENT_ID=your-client-id
 npm run dev            # http://localhost:5173
 ```
 
-Health check: http://localhost:5000/api/health
+Health check (reports MongoDB and Redis status): http://localhost:5000/api/health
 
 ## 📁 Project structure
 
 ```
 mini-crm-backend/
-  config/        Passport (Google OAuth) strategy
+  lib/           config, MongoDB connection, segment rule → query builder, Gemini client
   middleware/    JWT auth
   models/        Customer, Order, Segment, Campaign, CommunicationLog, User
-  routes/        auth, customer, order, segment, campaign, api (AI)
-  services/      Redis Streams consumers
+  routes/        auth, customer, order, segment, campaign, stats, api (AI)
+  services/      Redis Streams consumer
+  test/          unit tests (node --test)
   ecosystem.config.js   PM2: API + consumer
 mini-crm-frontend/
-  src/           pages, components, auth context, API client
+  src/pages/       one file per screen
+  src/components/  layout, shared UI, rule builder
+  src/context/     auth and toast providers
+  src/utils/       API client, formatting, rule helpers
 ```
 
 ## ⚠️ Known limitations
 
 - Campaign delivery is simulated, not sent through a real email or SMS provider.
-- Segments are not refreshed automatically when customer data changes.
-- No role-based access control, rate limiting or WebSocket updates yet.
+- All signed-in users share one workspace; there is no role-based access control yet.
+- Lists load all records at once (no server-side pagination yet).

@@ -1,106 +1,75 @@
 const express = require('express');
-const router = express.Router();
 const Campaign = require('../models/campaign');
 const Segment = require('../models/segment');
 const Customer = require('../models/customer');
 const CommunicationLog = require('../models/communicationLog');
+const { buildQuery } = require('../lib/segmentQuery');
+const { validObjectId } = require('../middleware/auth');
 
-// Launch a campaign
+const router = express.Router();
+const DELIVERY_SUCCESS_RATE = 0.9; // delivery is simulated
+
+const personalise = (message, customer) =>
+  message.replace(/\{\s*name\s*\}/gi, customer.name?.split(' ')[0] || 'there');
+
 router.post('/', async (req, res) => {
-  try {
-    const { name, segmentId, message } = req.body;
-    if (!name || !segmentId || !message) {
-      return res.status(400).json({ error: 'Name, segmentId, and message are required.' });
-    }
-
-    // Get segment rules
-    const segment = await Segment.findById(segmentId);
-    if (!segment) return res.status(404).json({ error: 'Segment not found' });
-
-    // Find customers matching segment rules
-    // (reuse your buildMongoQueryFromRules function)
-    const buildMongoQueryFromRules = rules => {
-      const andConditions = [];
-      for (const rule of rules) {
-        let condition = {};
-        switch (rule.operator) {
-          case '>': condition[rule.field] = { $gt: rule.value }; break;
-          case '<': condition[rule.field] = { $lt: rule.value }; break;
-          case '=': condition[rule.field] = rule.value; break;
-          case '!=': condition[rule.field] = { $ne: rule.value }; break;
-          default: break;
-        }
-        andConditions.push(condition);
-      }
-      return andConditions.length > 0 ? { $and: andConditions } : {};
-    };
-
-    const customerQuery = buildMongoQueryFromRules(segment.rules);
-    const customers = await Customer.find(customerQuery);
-
-    // Create campaign
-    const campaign = new Campaign({
-      name,
-      segmentId,
-      message,
-      stats: { audienceSize: customers.length }
-    });
-    await campaign.save();
-
-    // Simulate message delivery
-    let sent = 0, failed = 0;
-    for (const customer of customers) {
-      // Simulate delivery (90% sent, 10% failed)
-      const isSent = Math.random() < 0.9;
-      await CommunicationLog.create({
-        campaignId: campaign._id,
-        customerId: customer._id,
-        status: isSent ? 'SENT' : 'FAILED',
-        message: message.replace('{name}', customer.name)
-      });
-      if (isSent) sent++;
-      else failed++;
-    }
-
-    // Update campaign stats
-    campaign.stats.sent = sent;
-    campaign.stats.failed = failed;
-    await campaign.save();
-
-    res.status(201).json({ campaignId: campaign._id, sent, failed, audienceSize: customers.length });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  const { name, segmentId, message } = req.body || {};
+  if (!name?.trim() || !segmentId || !message?.trim()) {
+    return res.status(400).json({ error: 'Name, segment and message are required.' });
   }
+  if (!/^[a-f\d]{24}$/i.test(segmentId)) return res.status(404).json({ error: 'Segment not found.' });
+
+  const segment = await Segment.findById(segmentId).lean();
+  if (!segment) return res.status(404).json({ error: 'Segment not found.' });
+
+  const customers = await Customer.find(buildQuery(segment.rules)).select('name').lean();
+  if (!customers.length) return res.status(400).json({ error: 'This segment has no customers right now.' });
+
+  const campaign = await Campaign.create({
+    name: name.trim(),
+    segmentId,
+    message: message.trim(),
+    createdBy: req.auth.userId,
+    stats: { audienceSize: customers.length },
+  });
+
+  const logs = customers.map((c) => ({
+    campaignId: campaign._id,
+    customerId: c._id,
+    status: Math.random() < DELIVERY_SUCCESS_RATE ? 'SENT' : 'FAILED',
+    message: personalise(campaign.message, c),
+  }));
+  await CommunicationLog.insertMany(logs);
+
+  const sent = logs.filter((l) => l.status === 'SENT').length;
+  campaign.stats.sent = sent;
+  campaign.stats.failed = logs.length - sent;
+  await campaign.save();
+
+  res.status(201).json({ campaignId: campaign._id, sent, failed: logs.length - sent, audienceSize: logs.length });
 });
 
-// List all campaigns (most recent first)
 router.get('/', async (req, res) => {
-  try {
-    const campaigns = await Campaign.find().sort({ createdAt: -1 });
-    res.json(campaigns);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  const campaigns = await Campaign.find().sort({ createdAt: -1 }).populate('segmentId', 'name').lean();
+  res.json(campaigns);
 });
 
-// Get total count of campaigns
 router.get('/count', async (req, res) => {
-  try {
-    const count = await Campaign.countDocuments();
-    res.json({ count });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  res.json({ count: await Campaign.countDocuments() });
 });
 
-// Get campaign delivery stats/logs
-router.get('/:id/logs', async (req, res) => {
-  try {
-    const logs = await CommunicationLog.find({ campaignId: req.params.id }).populate('customerId', 'name email');
-    res.json(logs);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+router.get('/:id', validObjectId(), async (req, res) => {
+  const campaign = await Campaign.findById(req.params.id).populate('segmentId', 'name').lean();
+  if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
+  res.json(campaign);
+});
+
+router.get('/:id/logs', validObjectId(), async (req, res) => {
+  const logs = await CommunicationLog.find({ campaignId: req.params.id })
+    .sort({ sentAt: -1 })
+    .populate('customerId', 'name email')
+    .lean();
+  res.json(logs);
 });
 
 module.exports = router;

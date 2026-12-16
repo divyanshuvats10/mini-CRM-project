@@ -1,215 +1,164 @@
-import React, { useState, useEffect } from 'react';
-import api from '../utils/api';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Sparkles, Users, Check, Wand2 } from 'lucide-react';
+import api, { errorMessage } from '../utils/api';
+import { useToast } from '../context/ToastContext';
+import { Field, PageHeader, Spinner } from '../components/ui';
 import RuleBuilder from '../components/RuleBuilder';
-import NaturalLanguageToRules from '../components/NaturalLanguageToRules';
-// import Navbar from '../components/Navbar'; // Uncomment if you want to use Navbar
+import { describeRules, isCompleteRule } from '../utils/rules';
+import { formatNumber } from '../utils/format';
+
+const EXAMPLES = [
+  'Spent over ₹5,000 but inactive for 3 months',
+  'Loyal customers with more than 10 visits',
+  'New customers with fewer than 2 visits',
+  'Active in the last 30 days and spent over ₹10K',
+];
 
 export default function CreateSegment() {
   const [name, setName] = useState('');
-  const [rules, setRules] = useState([]);
-  const [previewCount, setPreviewCount] = useState(null);
-  const [totalCustomers, setTotalCustomers] = useState(0);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
+  const [prompt, setPrompt] = useState('');
+  const [rules, setRules] = useState([{ field: 'totalSpend', operator: '>', value: '' }]);
+  const [generating, setGenerating] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [preview, setPreview] = useState({ count: null, total: null, loading: false });
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const navigate = useNavigate();
 
-  // Fetch total customer count on component mount
+  const complete = rules.filter(isCompleteRule);
+  const rulesKey = JSON.stringify(complete);
+
+  // Live audience preview, debounced.
   useEffect(() => {
-    const fetchTotalCustomers = async () => {
-      try {
-        const response = await api.get('/api/customers/count');
-        setTotalCustomers(response.data.count);
-      } catch (error) {
-        console.error('Error fetching total customers:', error);
-      }
-    };
-    fetchTotalCustomers();
-  }, []);
+    const t = setTimeout(() => {
+      setPreview((p) => ({ ...p, loading: true }));
+      Promise.all([api.post('/api/segments/preview', { rules: JSON.parse(rulesKey) }), api.get('/api/customers/count')])
+        .then(([a, b]) => setPreview({ count: a.data.count, total: b.data.count, loading: false }))
+        .catch(() => setPreview({ count: null, total: null, loading: false }));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [rulesKey]);
 
-  const generateRules = async () => {
-    if (aiPrompt.trim() === '') return;
-    
-    setIsGenerating(true);
+  const generate = async (text = prompt) => {
+    if (!text.trim()) return;
+    setPrompt(text);
+    setGenerating(true);
+    setAiError('');
     try {
-      const { data } = await api.post('/api/generate-rules', { prompt: aiPrompt });
-      setRules(data.rules || []);
-    } catch (error) {
-      console.error('Error generating rules:', error);
-      alert('Error generating rules. Please try again.');
+      const { data } = await api.post('/api/generate-rules', { prompt: text });
+      setRules(data.rules.map((r) => ({ ...r, value: String(r.value) })));
+      if (!name.trim()) setName(text.length > 60 ? `${text.slice(0, 57)}…` : text);
+    } catch (err) {
+      setAiError(errorMessage(err, 'Could not generate rules.'));
     } finally {
-      setIsGenerating(false);
+      setGenerating(false);
     }
   };
 
-  const previewAudience = async () => {
+  const save = async (e) => {
+    e.preventDefault();
+    if (!complete.length) return toast.error('Add at least one complete rule');
+    setSaving(true);
     try {
-      const { data } = await api.post('/api/segments/preview', { rules });
-      setPreviewCount(data.count);
+      const { data } = await api.post('/api/segments', { name, rules: complete, description: describeRules(complete) });
+      toast.success('Segment saved', `"${data.name}" is ready for campaigns.`);
+      navigate('/segments');
     } catch (err) {
-      alert('Error previewing audience');
+      toast.error('Could not save segment', errorMessage(err));
+    } finally {
+      setSaving(false);
     }
   };
 
-  const saveSegment = async () => {
-    try {
-      await api.post('/api/segments', { name, rules });
-      alert('Segment saved!');
-      // Optionally, clear form or redirect here
-    } catch (err) {
-      alert('Error saving segment');
-    }
-  };
+  const pct = preview.total ? Math.round((preview.count / preview.total) * 100) : 0;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50">
-      {/* <Navbar /> */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600">
-            Create Audience Segment
-          </h1>
-          <p className="mt-3 text-lg text-gray-600">
-            Define your target audience using AI-powered rules or manual controls
-          </p>
-          <div className="mt-4 inline-flex items-center px-4 py-2 bg-blue-50 rounded-lg border border-blue-200">
-            <svg className="h-5 w-5 text-blue-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-            <span className="text-blue-800 font-medium">Total Customers: {totalCustomers}</span>
-          </div>
-        </div>
+    <>
+      <PageHeader back={{ to: '/segments', label: 'Segments' }} title="Create segment" description="Describe who you want to reach, then fine-tune the rules." />
 
-        <div className="bg-white rounded-2xl shadow-xl overflow-hidden">
-          <div className="p-8">
-            {/* Segment Name Section - Moved to first position */}
-            <div className="mb-8">
-              <div className="flex items-center mb-4">
-                <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-purple-100">
-                    <svg className="h-6 w-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                    </svg>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <h2 className="text-xl font-semibold text-gray-900">Segment Details</h2>
-                  <p className="text-sm text-gray-500">Name your segment for easy reference</p>
-                </div>
-              </div>
+      <form onSubmit={save} className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="space-y-6">
+          {/* AI */}
+          <section className="card relative overflow-hidden p-6">
+            <div className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-fuchsia-200/30 blur-3xl" />
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-5 text-fuchsia-500" />
+              <h2 className="font-semibold text-slate-900">Describe your audience</h2>
+            </div>
+            <p className="mt-1 text-sm text-slate-500">Write it the way you'd say it. Gemini turns it into rules you can edit.</p>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <input
-                type="text"
-                placeholder="Enter segment name"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-all duration-200 bg-gray-50"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    generate();
+                  }
+                }}
+                maxLength={500}
+                className="input"
+                placeholder="e.g. Customers who spent over ₹5,000 and haven't visited in 90 days"
               />
+              <button type="button" onClick={() => generate()} disabled={!prompt.trim() || generating} className="btn-ai shrink-0">
+                {generating ? <Spinner className="size-4 text-white" /> : <Wand2 className="size-4" />}
+                {generating ? 'Thinking…' : 'Generate'}
+              </button>
             </div>
-
-            {/* AI Prompt Section - Moved to second position */}
-            <div className="mb-8">
-              <div className="flex items-center mb-4">
-                <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-indigo-100">
-                    <svg className="h-6 w-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                    </svg>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <h2 className="text-xl font-semibold text-gray-900">AI-Powered Rule Generation</h2>
-                  <p className="text-sm text-gray-500">Describe your audience in plain English</p>
-                </div>
-              </div>
-              <div className="flex gap-3">
-                <input
-                  type="text"
-                  placeholder="e.g., People who haven't shopped in 6 months and spent over ₹5K"
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  className="flex-1 px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all duration-200 bg-gray-50"
-                />
-                <button
-                  onClick={generateRules}
-                  disabled={!aiPrompt.trim() || isGenerating}
-                  className="px-4 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl hover:from-indigo-700 hover:to-purple-700 transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 min-w-fit"
-                >
-                  {isGenerating ? (
-                    <>
-                      <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                      </svg>
-                      Generate Rules
-                    </>
-                  )}
+            {aiError && <p className="mt-3 rounded-xl bg-rose-50 px-4 py-2.5 text-sm text-rose-700">{aiError}</p>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              {EXAMPLES.map((ex) => (
+                <button key={ex} type="button" disabled={generating} onClick={() => generate(ex)} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600 transition hover:border-fuchsia-200 hover:bg-fuchsia-50 hover:text-fuchsia-700">
+                  {ex}
                 </button>
-              </div>
+              ))}
             </div>
+          </section>
 
-            {/* Rule Builder Section */}
-            <div className="mb-8">
-              <div className="flex items-center mb-4">
-                <div className="flex-shrink-0">
-                  <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-blue-100">
-                    <svg className="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                    </svg>
-                  </div>
-                </div>
-                <div className="ml-4">
-                  <h2 className="text-xl font-semibold text-gray-900">Rule Builder</h2>
-                  <p className="text-sm text-gray-500">Fine-tune your audience selection rules</p>
-                </div>
-              </div>
-              <div className="border border-gray-200 rounded-xl p-6 bg-gray-50">
-                <RuleBuilder rules={rules} setRules={setRules} />
-              </div>
+          {/* Rules */}
+          <section className="card p-6">
+            <h2 className="font-semibold text-slate-900">Rules</h2>
+            <p className="mt-1 text-sm text-slate-500">Customers must match every rule.</p>
+            <div className="mt-4 rounded-2xl bg-slate-50 p-3">
+              <RuleBuilder rules={rules} onChange={setRules} />
             </div>
-
-            {/* Preview and Save Section */}
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                <button
-                  onClick={previewAudience}
-                  className="w-auto px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 transition-all duration-200 flex items-center justify-center gap-2 min-w-[180px]"
-                >
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                  </svg>
-                  Preview Audience Size
-                </button>
-                {previewCount !== null && (
-                  <div className="w-auto bg-white border border-gray-200 rounded-xl px-6 py-3 flex items-center justify-center min-w-[180px]">
-                    <span className="text-gray-700">
-                      Audience Size: <span className="font-bold text-indigo-600">{previewCount}</span>
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-center">
-                <button
-                  onClick={saveSegment}
-                  className="w-auto px-8 py-3 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 transition-all duration-200 flex items-center justify-center gap-2 min-w-[200px]"
-                >
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                  Save Segment
-                </button>
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
-      </div>
-    </div>
+
+        {/* Summary */}
+        <aside className="lg:sticky lg:top-10 lg:self-start">
+          <div className="card p-6">
+            <Field label="Segment name" htmlFor="seg-name">
+              <input id="seg-name" value={name} onChange={(e) => setName(e.target.value)} className="input" placeholder="High-value lapsed" required maxLength={80} />
+            </Field>
+
+            <div className="mt-6 rounded-2xl bg-gradient-to-br from-indigo-50 to-violet-50 p-5">
+              <div className="flex items-center gap-2 text-sm font-medium text-indigo-900">
+                <Users className="size-4" /> Audience size
+                {preview.loading && <Spinner className="size-3.5" />}
+              </div>
+              <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums text-slate-900">
+                {preview.count == null ? '—' : formatNumber(preview.count)}
+              </p>
+              <p className="text-xs text-slate-500">
+                {preview.total != null ? `${pct}% of ${formatNumber(preview.total)} customers` : 'Preview updates as you edit'}
+              </p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white">
+                <div className="h-full rounded-full bg-indigo-500 transition-[width] duration-500" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+
+            <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-slate-400">Summary</p>
+            <p className="mt-1 text-sm text-slate-700">{describeRules(rules)}</p>
+
+            <button type="submit" disabled={saving || !complete.length} className="btn-primary mt-6 w-full">
+              {saving ? <Spinner className="size-4 text-white" /> : <Check className="size-4" />} Save segment
+            </button>
+            <Link to="/segments" className="btn-ghost mt-2 w-full">Cancel</Link>
+          </div>
+        </aside>
+      </form>
+    </>
   );
 }
