@@ -1,13 +1,13 @@
 const express = require('express');
 const Order = require('../models/order');
 const Customer = require('../models/customer');
-const { redisClient, STREAMS } = require('../redisClient');
+const { redisClient, requireRedis, STREAMS } = require('../redisClient');
 const { validObjectId } = require('../middleware/auth');
 
 const router = express.Router();
 
 // Queue a new order; the consumer saves it and updates the customer's totals.
-router.post('/', async (req, res) => {
+router.post('/', requireRedis, async (req, res) => {
   const { customerEmail, amount, date, items } = req.body || {};
   const email = String(customerEmail || '').trim().toLowerCase();
   const value = Number(amount);

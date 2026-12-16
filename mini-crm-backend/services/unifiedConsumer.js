@@ -4,7 +4,7 @@
 //   what is still pending (reading from 0 is safe).
 // - A message that keeps failing is moved to a "<stream>_dead" stream after
 //   MAX_ATTEMPTS so it can't block the queue forever.
-const { redisClient, STREAMS } = require('../redisClient');
+const { redisClient, makeErrorLogger, STREAMS } = require('../redisClient');
 const { connectMongo } = require('../lib/db');
 const Customer = require('../models/customer');
 const Order = require('../models/order');
@@ -80,12 +80,18 @@ async function handle(client, stream, message) {
 async function startConsumer() {
   await connectMongo();
   const client = redisClient.duplicate();
-  client.on('error', (err) => console.error('[consumer] Redis error:', err.message));
-  await client.connect();
-  console.log('[consumer] listening on', Object.keys(handlers).join(', '));
+  client.on('error', makeErrorLogger('[consumer] '));
+  client.on('ready', () => console.log('[consumer] listening on', Object.keys(handlers).join(', ')));
+  // Don't wait for Redis: the client reconnects in the background and the
+  // loop below idles until it is ready.
+  client.connect().catch((err) => console.error('[consumer] Redis connect failed:', err.message));
 
   (async function loop() {
     while (!stopping) {
+      if (!client.isReady) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
       try {
         // Always read from the start: handled messages are deleted, so only
         // pending ones (including retries) come back.

@@ -1,13 +1,13 @@
 const express = require('express');
 const Customer = require('../models/customer');
-const { redisClient, STREAMS } = require('../redisClient');
+const { redisClient, requireRedis, STREAMS } = require('../redisClient');
 const { validObjectId } = require('../middleware/auth');
 
 const router = express.Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Queue a new customer on the Redis stream; the consumer saves it.
-router.post('/', async (req, res) => {
+router.post('/', requireRedis, async (req, res) => {
   const { name, email, totalSpend, lastActive, visits } = req.body || {};
   if (!name?.trim() || !email?.trim()) return res.status(400).json({ error: 'Name and email are required.' });
   if (!EMAIL_RE.test(email.trim())) return res.status(400).json({ error: 'Please enter a valid email address.' });

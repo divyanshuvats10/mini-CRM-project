@@ -5,7 +5,7 @@ const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const mongoose = require('mongoose');
 const config = require('./lib/config');
 const { connectMongo } = require('./lib/db');
-const { redisClient, connectRedis, STREAMS } = require('./redisClient');
+const { redisClient, connectRedis, requireRedis, STREAMS } = require('./redisClient');
 const { requireAuth } = require('./middleware/auth');
 
 const app = express();
@@ -31,7 +31,7 @@ app.use(express.json({ limit: '100kb' }));
 app.get('/api/health', async (req, res) => {
   const mongo = mongoose.connection.readyState === 1;
   let redis = false;
-  try { redis = redisClient.isOpen && (await redisClient.ping()) === 'PONG'; } catch { /* down */ }
+  try { redis = redisClient.isReady && (await redisClient.ping()) === 'PONG'; } catch { /* down */ }
   res.status(mongo && redis ? 200 : 503).json({ status: mongo && redis ? 'ok' : 'degraded', mongo, redis });
 });
 
@@ -61,7 +61,7 @@ app.use('/api/generate-messages', aiLimiter);
 app.use('/api', require('./routes/api'));
 
 // Queue depth for debugging (authenticated, read-only).
-app.get('/api/debug/streams', async (req, res) => {
+app.get('/api/debug/streams', requireRedis, async (req, res) => {
   res.json({
     customer_stream: await redisClient.xLen(STREAMS.customer),
     order_stream: await redisClient.xLen(STREAMS.order),
@@ -79,7 +79,11 @@ app.use((err, req, res, next) => {
 });
 
 async function start() {
-  await Promise.all([connectMongo(), connectRedis()]);
+  // MongoDB holds all the data, so the API waits for it. Redis only queues new
+  // writes: connect in the background so a Redis outage leaves the API up
+  // (reads keep working, queued writes answer 503, /api/health says "degraded").
+  connectRedis().catch((err) => console.error('Redis connect failed:', err.message));
+  await connectMongo();
   return new Promise((resolve) => {
     const server = app.listen(config.port, () => {
       console.log(`API listening on http://localhost:${config.port}`);
