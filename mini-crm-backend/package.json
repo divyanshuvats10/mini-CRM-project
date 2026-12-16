@@ -14,7 +14,8 @@
     "start:api": "node app.js",
     "consumer-only": "node services/unifiedConsumer.js",
     "start:pm2": "pm2 start ecosystem.config.js && pm2 logs",
-    "test": "node --test"
+    "test": "node --test",
+    "seed:demo": "node scripts/seed-demo.js"
   },
   "dependencies": {
     "cors": "^2.8.6",

@@ -34,12 +34,19 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const loginDemo = useCallback(async () => {
+    const { data } = await api.post('/auth/demo');
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const logout = useCallback(() => {
     removeToken();
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const value = useMemo(() => ({ user, loading, login, loginDemo, logout }), [user, loading, login, loginDemo, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

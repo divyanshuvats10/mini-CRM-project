@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, ShoppingBag, ChevronRight } from 'lucide-react';
+import { Plus, ShoppingBag, ChevronRight, Download, Receipt, IndianRupee, Calculator } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { EmptyState, ErrorState, LoadingBlock, PageHeader, SearchInput, StatCard } from '../components/ui';
 import { formatCurrency, formatDate, formatNumber } from '../utils/format';
+import { downloadCsv } from '../utils/csv';
 
 export default function Orders() {
   const { data, error, loading, reload } = useApi('/api/orders');
@@ -19,19 +20,32 @@ export default function Orders() {
 
   const total = (data || []).reduce((s, o) => s + (o.amount || 0), 0);
 
+  const exportCsv = () =>
+    downloadCsv(`crmora-orders-${new Date().toISOString().slice(0, 10)}.csv`, [
+      { header: 'Date', value: (o) => formatDate(o.date) },
+      { header: 'Customer email', value: (o) => o.customerEmail },
+      { header: 'Items', value: (o) => (o.items || []).join('; ') },
+      { header: 'Amount (INR)', value: (o) => o.amount },
+    ], orders);
+
   return (
     <>
       <PageHeader
         title="Orders"
         description="Every purchase recorded in Crmora"
-        actions={<Link to="/orders/new" className="btn-primary"><Plus className="size-4" /> Record order</Link>}
+        actions={
+          <>
+            {orders.length > 0 && <button onClick={exportCsv} className="btn-secondary"><Download className="size-4" /> Export CSV</button>}
+            <Link to="/orders/new" className="btn-primary"><Plus className="size-4" /> Record order</Link>
+          </>
+        }
       />
 
       {data?.length > 0 && (
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <StatCard label="Orders" value={formatNumber(data.length)} />
-          <StatCard label="Revenue" value={formatCurrency(total)} />
-          <StatCard label="Average order" value={formatCurrency(total / data.length)} />
+          <StatCard label="Orders" icon={Receipt} tone="sky" value={formatNumber(data.length)} />
+          <StatCard label="Revenue" icon={IndianRupee} tone="emerald" value={formatCurrency(total)} />
+          <StatCard label="Average order" icon={Calculator} tone="violet" value={formatCurrency(total / data.length)} />
         </div>
       )}
 

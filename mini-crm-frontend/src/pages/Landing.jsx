@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
-import { Sparkles, Layers, Send, Zap, ShieldCheck, BarChart3 } from 'lucide-react';
+import { Sparkles, Layers, Send, Zap, ShieldCheck, BarChart3, PlayCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../utils/api';
 import { Logo } from '../components/Layout';
@@ -15,7 +15,7 @@ const FEATURES = [
 ];
 
 export default function Landing() {
-  const { user, login } = useAuth();
+  const { user, login, loginDemo } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState('');
@@ -33,6 +33,18 @@ export default function Landing() {
       await login(credential);
     } catch (err) {
       setError(errorMessage(err, 'Sign-in failed. Please try again.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const onDemo = async () => {
+    setSigningIn(true);
+    setError('');
+    try {
+      await loginDemo();
+    } catch (err) {
+      setError(errorMessage(err, 'Could not open the demo. Please try again.'));
     } finally {
       setSigningIn(false);
     }
@@ -89,10 +101,19 @@ export default function Landing() {
             <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-indigo-50 text-indigo-600">
               <Layers className="size-6" />
             </div>
-            <h2 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">Welcome back</h2>
-            <p className="mt-2 text-center text-sm text-slate-500">Sign in to open your dashboard.</p>
+            <h2 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">Welcome to Crmora</h2>
+            <p className="mt-2 text-center text-sm text-slate-500">Sign in to open your dashboard, or explore a live demo.</p>
 
-            <div className="mt-8 flex min-h-11 justify-center">
+            <button onClick={onDemo} disabled={signingIn} className="btn-ai mt-8 w-full py-3">
+              <PlayCircle className="size-4" /> Explore the live demo
+            </button>
+            <p className="mt-2 text-center text-xs text-slate-400">No account needed · sample data included</p>
+
+            <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+              <span className="h-px flex-1 bg-slate-200" /> or <span className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            <div className="flex min-h-11 justify-center">
               {signingIn ? (
                 <div className="flex items-center gap-2 text-sm text-slate-600">
                   <Spinner /> Signing you in…

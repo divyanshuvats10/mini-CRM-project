@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Loader2, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Loader2, RotateCw } from 'lucide-react';
+import { TIERS } from '../utils/tiers';
 import { initials } from '../utils/format';
 
 export function PageHeader({ title, description, actions, back }) {
@@ -97,20 +98,39 @@ export function Badge({ color = 'slate', children }) {
   );
 }
 
-export function StatCard({ label, value, icon: Icon, hint, loading, tone = 'indigo' }) {
+/** Percentage change from previous to current, shown as a green or red pill. */
+export function Delta({ current, previous, invert = false, className = '' }) {
+  if (!previous && !current) return null;
+  if (!previous) return <span className={`inline-flex items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 ${className}`}>New</span>;
+  const pct = ((current - previous) / previous) * 100;
+  const up = pct >= 0;
+  const good = invert ? !up : up;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${good ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'} ${className}`}>
+      <Icon className="size-3" />{Math.abs(pct) < 10 ? Math.abs(pct).toFixed(1) : Math.round(Math.abs(pct))}%
+    </span>
+  );
+}
+
+export function StatCard({ label, value, icon: Icon, hint, loading, tone = 'indigo', delta }) {
   const tones = {
-    indigo: 'bg-indigo-50 text-indigo-600',
-    violet: 'bg-violet-50 text-violet-600',
-    emerald: 'bg-emerald-50 text-emerald-600',
-    amber: 'bg-amber-50 text-amber-600',
-    sky: 'bg-sky-50 text-sky-600',
+    indigo: 'bg-indigo-500/10 text-indigo-600 ring-indigo-500/20',
+    violet: 'bg-violet-500/10 text-violet-600 ring-violet-500/20',
+    emerald: 'bg-emerald-500/10 text-emerald-600 ring-emerald-500/20',
+    amber: 'bg-amber-500/10 text-amber-600 ring-amber-500/20',
+    sky: 'bg-sky-500/10 text-sky-600 ring-sky-500/20',
+  };
+  const glow = {
+    indigo: 'from-indigo-500/10', violet: 'from-violet-500/10', emerald: 'from-emerald-500/10', amber: 'from-amber-500/10', sky: 'from-sky-500/10',
   };
   return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between">
+    <div className="card relative overflow-hidden p-5">
+      <div className={`pointer-events-none absolute -right-10 -top-10 size-32 rounded-full bg-gradient-to-br ${glow[tone]} to-transparent blur-2xl`} />
+      <div className="relative flex items-center justify-between">
         <p className="text-sm font-medium text-slate-500">{label}</p>
         {Icon && (
-          <div className={`grid size-9 place-items-center rounded-xl ${tones[tone]}`}>
+          <div className={`grid size-9 place-items-center rounded-xl ring-1 ring-inset ${tones[tone]}`}>
             <Icon className="size-[18px]" />
           </div>
         )}
@@ -118,9 +138,51 @@ export function StatCard({ label, value, icon: Icon, hint, loading, tone = 'indi
       {loading ? (
         <div className="mt-3 h-8 w-24 animate-pulse rounded-lg bg-slate-100" />
       ) : (
-        <p className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</p>
+        <div className="relative mt-2 flex items-baseline gap-2">
+          <p className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</p>
+          {delta && <Delta {...delta} />}
+        </div>
       )}
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {hint && <p className="relative mt-1 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+export function TierBadge({ tier, className = '' }) {
+  const t = TIERS[tier];
+  if (!t) return null;
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${t.chip} ${className}`}>
+      <span className={`size-1.5 rounded-full ${t.dot}`} />{t.label}
+    </span>
+  );
+}
+
+/** A donut chart from [{ key, value, color }]. */
+export function Donut({ parts, size = 168, stroke = 22, children }) {
+  const total = parts.reduce((s, p) => s + p.value, 0) || 1;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const shown = parts.filter((p) => p.value > 0);
+  const gap = shown.length > 1 ? 2 : 0;
+  const arcs = shown.map((p, i) => {
+    const start = shown.slice(0, i).reduce((s, q) => s + (q.value / total) * c, 0);
+    return { ...p, len: (p.value / total) * c, start };
+  });
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#f1f5f9" strokeWidth={stroke} />
+        {arcs.map((p) => (
+          <circle
+            key={p.key}
+            cx={size / 2} cy={size / 2} r={r} fill="none" stroke={p.color} strokeWidth={stroke}
+            strokeDasharray={`${Math.max(p.len - gap, 0)} ${c}`} strokeDashoffset={-p.start}
+            className="transition-[stroke-dasharray] duration-700"
+          />
+        ))}
+      </svg>
+      <div className="absolute inset-0 grid place-items-center text-center">{children}</div>
     </div>
   );
 }

@@ -1,13 +1,14 @@
 const express = require('express');
 const Order = require('../models/order');
 const Customer = require('../models/customer');
-const { redisClient, requireRedis, STREAMS } = require('../redisClient');
+const { redisClient, STREAMS } = require('../redisClient');
+const { processOrder } = require('../services/unifiedConsumer');
 const { validObjectId } = require('../middleware/auth');
 
 const router = express.Router();
 
 // Queue a new order; the consumer saves it and updates the customer's totals.
-router.post('/', requireRedis, async (req, res) => {
+router.post('/', async (req, res) => {
   const { customerEmail, amount, date, items } = req.body || {};
   const email = String(customerEmail || '').trim().toLowerCase();
   const value = Number(amount);
@@ -22,13 +23,19 @@ router.post('/', requireRedis, async (req, res) => {
     .filter(Boolean)
     .slice(0, 100);
 
-  await redisClient.xAdd(STREAMS.order, '*', {
+  const fields = {
     customerEmail: email,
     amount: String(value),
     date: (date ? new Date(date) : new Date()).toISOString(),
     items: JSON.stringify(cleanItems),
-  });
-  res.status(202).json({ message: 'Order queued for processing.' });
+  };
+  // Through the Redis stream when it's up; saved directly when it isn't.
+  if (redisClient.isReady) {
+    await redisClient.xAdd(STREAMS.order, '*', fields);
+    return res.status(202).json({ message: 'Order queued for processing.' });
+  }
+  await processOrder(fields);
+  return res.status(201).json({ message: 'Order saved.' });
 });
 
 router.get('/', async (req, res) => {

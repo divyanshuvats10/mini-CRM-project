@@ -27,8 +27,12 @@ Writes for customers and orders return immediately: the API pushes an event onto
 
 ## ✨ Features
 
-- **Dashboard:** customers, lifetime revenue, a 30-day revenue chart, recent campaigns and top customers.
-- **Customers and orders:** create and view customers and orders. Each customer tracks total spend, visit count and last activity, updated in the background through Redis Streams.
+- **Live demo, no account needed:** "Explore the live demo" signs you in as a demo user. If the database is empty, it is filled with sample data first (72 customers, six months of orders, segments and campaigns). Set `DEMO_LOGIN=off` to disable it.
+- **Dashboard:** revenue, orders and new customers for the last 30 days compared with the 30 before, a revenue area chart, a customer-health donut, latest orders, best sellers, recent campaigns and top customers.
+- **Customer health tiers:** every customer is Champion, Loyal, New, Active, At risk or Lost, based on recency, spend, visits and age (`lib/tiers.js`). Filter the customer list by tier straight from the dashboard.
+- **Customer timeline:** each customer page shows orders and campaign messages in one timeline.
+- **CSV export:** download the (filtered) customer list or orders.
+- **Customers and orders:** create and view customers and orders. Each customer tracks total spend, visit count and last activity, updated in the background through Redis Streams. If Redis is unavailable, writes are saved straight to MongoDB so the CRM keeps working.
 - **AI segmentation:** type something like *"customers who spent over ₹5,000 and haven't visited in 90 days"* and Gemini turns it into rules. A manual rule builder with a live audience-size preview is also available.
 - **Campaigns:** launch a campaign to a segment with AI-written personalised messages. Delivery is simulated, and every message is logged with its status.
 - **Auth:** Google sign-in, exchanged for a JWT that every `/api` route requires.
@@ -104,6 +108,17 @@ npm run dev            # http://localhost:5173
 ```
 
 Health check (reports MongoDB and Redis status): http://localhost:5000/api/health
+
+### Sample data
+
+```bash
+cd mini-crm-backend
+npm run seed:demo             # add the demo dataset (skipped if it already exists)
+npm run seed:demo -- --reset  # regenerate it
+npm run seed:demo -- --remove # remove it
+```
+
+Demo customers use the `@demo.crmora.dev` domain and demo segments and campaigns belong to the demo user, so removing them never touches real data.
 
 ## 📁 Project structure
 
